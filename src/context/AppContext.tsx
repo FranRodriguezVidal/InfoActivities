@@ -279,7 +279,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
 
       if (error) {
-        if (demoModeEnabled && cleaned === bootstrapAdmin.email.toLowerCase() && passwordKey === bootstrapAdmin.password) {
+          if (demoModeEnabled && cleaned === bootstrapAdmin.email.toLowerCase() && passwordKey === 'admin') {
           const demoProfile = profiles.find((profile) => profile.role === 'admin');
           if (demoProfile) {
             setUser(demoProfile);
@@ -313,7 +313,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           (profile.email.toLowerCase() === bootstrapAdmin.email.toLowerCase() && emailKey === 'admin'),
       );
 
-      if (demoAccount && demoAccount.role === 'admin' && passwordKey === bootstrapAdmin.password) {
+      if (demoAccount && demoAccount.role === 'admin' && passwordKey === 'admin') {
         setUser(demoAccount);
         localStorage.setItem(SESSION_KEY, JSON.stringify(demoAccount));
         return;
@@ -339,7 +339,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       throw new Error('La cuenta está desactivada.');
     }
 
-    if (currentProfile.role === 'admin' && passwordKey === bootstrapAdmin.password) {
+    if (currentProfile.role === 'admin' && passwordKey === 'admin') {
       setUser(currentProfile);
       localStorage.setItem(SESSION_KEY, JSON.stringify(currentProfile));
       return;

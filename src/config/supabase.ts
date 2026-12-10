@@ -9,8 +9,7 @@ export const supabaseConfig = {
 export const demoModeEnabled = (import.meta.env.VITE_DEMO_MODE ?? 'true').toLowerCase() === 'true';
 
 export const bootstrapAdmin = {
-  email: import.meta.env.VITE_BOOTSTRAP_ADMIN_EMAIL ?? 'admin1@fesorcam.org',
-  password: import.meta.env.VITE_BOOTSTRAP_ADMIN_PASSWORD ?? 'FeSorCam2026',
+  email: (import.meta.env.VITE_BOOTSTRAP_ADMIN_EMAIL ?? (import.meta.env.DEV ? 'admin' : 'admin@local.test')).trim().toLowerCase(),
 };
 
 export const supabase =
