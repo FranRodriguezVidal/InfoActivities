@@ -6,8 +6,8 @@ import { useAppContext } from '../context/AppContext';
 export function LoginPage() {
   const navigate = useNavigate();
   const { signIn } = useAppContext();
-  const [email, setEmail] = useState('admin');
-  const [password, setPassword] = useState('admin');
+  const [email, setEmail] = useState('admin1@fesorcam.org');
+  const [password, setPassword] = useState('FeSorCam2026');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);

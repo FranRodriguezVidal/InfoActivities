@@ -29,10 +29,11 @@ Aplicación web para la gestión de participantes, voluntarios y actividades de 
 ## Configuración inicial de Supabase
 
 1. Crea un proyecto gratuito en Supabase.
-2. En `Authentication > Users`, crea la cuenta inicial del administrador con un proceso seguro.
-3. En la base de datos, crea la estructura de tablas `profiles`, `participants`, `activities`, `activity_assignments` con sus columnas y restricciones.
-4. Habilita Row Level Security y crea políticas por rol.
-5. Configura Storage para fotografías de perfil si se va a usar en producción.
+2. Crea primero la base de datos usando el archivo `supabase-schema.sql` desde el SQL editor de Supabase.
+3. En `Authentication > Providers`, activa Email.
+4. En `Authentication > Users`, crea la cuenta inicial del administrador con un proceso seguro.
+5. Habilita Row Level Security y revisa las políticas generadas por el SQL.
+6. Configura Storage para fotografías de perfil si se va a usar en producción.
 
 ## Despliegue en Cloudflare Pages
 

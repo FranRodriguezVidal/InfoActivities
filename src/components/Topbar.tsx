@@ -1,6 +1,6 @@
 import { ChevronDown, LayoutDashboard, LogOut, UserCircle2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 import { getInitials } from '../utils/format';
 
@@ -62,7 +62,7 @@ const statusMessages = {
     'No hay necesidad de improvisar: la app está en su mejor momento.',
     'La plataforma responde con solvencia, orden y una sonrisa.',
   ],
-  REGULAR: [
+  AVERAGE: [
     'Todo marcha, aunque aún hay un pequeño ruido de fondo.',
     'La web funciona, pero todavía le falta ese último detalle pulido.',
     'No va mal; solo necesita una segunda pasada para quedar más fina.',
@@ -181,7 +181,10 @@ export function Topbar() {
   const { user, signOut, demoMode } = useAppContext();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const status = demoMode ? 'GOOD' : 'REGULAR';
+  const location = useLocation();
+  const status = demoMode ? 'GOOD' : 'AVERAGE';
+  const isHome = location.pathname === '/' || location.pathname === '/inicio';
+  const isProfile = location.pathname === '/profile';
 
   const statusKey = status as keyof typeof statusMessages;
   const randomText = useMemo(
@@ -231,7 +234,11 @@ export function Topbar() {
             aria-expanded={menuOpen}
             aria-label="Abrir menú del perfil"
           >
-            <div className="avatar-circle">{getInitials(user.fullName)}</div>
+            {user.avatarUrl ? (
+              <img className="avatar-image" src={user.avatarUrl} alt={user.fullName} />
+            ) : (
+              <div className="avatar-circle">{getInitials(user.fullName)}</div>
+            )}
             <div className="profile-summary-text">
               <strong>{user.fullName}</strong>
               <small>{user.email}</small>
@@ -241,11 +248,13 @@ export function Topbar() {
 
           {menuOpen && (
             <div className="profile-dropdown" role="menu" aria-label="Menú del perfil">
-              <Link to="/" onClick={() => setMenuOpen(false)}>
+              <Link to="/" onClick={() => setMenuOpen(false)} className={isHome ? 'menu-item-active' : ''}>
+                <span className={`menu-indicator ${isHome ? 'active' : ''}`} aria-hidden="true" />
                 <LayoutDashboard size={16} />
                 Inicio
               </Link>
-              <Link to="/profile" onClick={() => setMenuOpen(false)}>
+              <Link to="/profile" onClick={() => setMenuOpen(false)} className={isProfile ? 'menu-item-active' : ''}>
+                <span className={`menu-indicator ${isProfile ? 'active' : ''}`} aria-hidden="true" />
                 <UserCircle2 size={16} />
                 Mi perfil
               </Link>

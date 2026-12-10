@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { Activity, ActivityAssignment, Participant, Profile, Role } from '../types';
-import { bootstrapAdmin, demoModeEnabled, supabaseConfig } from '../config/supabase';
+import { bootstrapAdmin, demoModeEnabled, supabase, supabaseConfig } from '../config/supabase';
 
 const STORAGE_KEY = 'infoactivities-demo-data';
 const SESSION_KEY = 'infoactivities-session';
@@ -105,6 +105,8 @@ interface AppContextValue {
   demoMode: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => void;
+  updateProfileAvatar: (avatarUrl: string | File) => Promise<void>;
+  uploadProfileAvatar: (file: File) => Promise<void>;
   createAccount: (payload: { email: string; fullName: string; role: Role; password: string; active?: boolean }) => Promise<void>;
   createParticipant: (participant: Omit<Participant, 'id' | 'createdAt' | 'updatedAt'>) => void;
   updateParticipant: (participantId: string, changes: Partial<Participant>) => void;
@@ -115,6 +117,71 @@ interface AppContextValue {
 }
 
 const AppContext = createContext<AppContextValue | undefined>(undefined);
+
+function mapProfileFromSupabase(profileData: any): Profile {
+  return {
+    id: profileData.id,
+    email: profileData.email,
+    fullName: profileData.full_name,
+    role: profileData.role,
+    active: profileData.active,
+    avatarUrl: profileData.avatar_url,
+    createdAt: profileData.created_at,
+  };
+}
+
+async function resolveSupabaseProfile(userId: string, fallbackEmail?: string) {
+  if (!supabase || !supabaseConfig.isConfigured) {
+    return null;
+  }
+
+  const byUserId = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('auth_user_id', userId)
+    .maybeSingle();
+
+  if (!byUserId.error && byUserId.data) {
+    return mapProfileFromSupabase(byUserId.data);
+  }
+
+  if (!fallbackEmail) {
+    return null;
+  }
+
+  const normalizedEmail = fallbackEmail.trim().toLowerCase();
+
+  const byEmail = await supabase
+    .from('profiles')
+    .select('*')
+    .ilike('email', normalizedEmail)
+    .maybeSingle();
+
+  if (!byEmail.error && byEmail.data) {
+    return mapProfileFromSupabase(byEmail.data);
+  }
+
+  const fullName = fallbackEmail.split('@')[0] || 'Usuario';
+  const guessedRole = normalizedEmail === bootstrapAdmin.email.toLowerCase() ? 'admin' : 'volunteer';
+
+  const created = await supabase
+    .from('profiles')
+    .insert({
+      auth_user_id: userId,
+      email: fallbackEmail,
+      full_name: fullName,
+      role: guessedRole,
+      active: true,
+    })
+    .select('*')
+    .single();
+
+  if (!created.error && created.data) {
+    return mapProfileFromSupabase(created.data);
+  }
+
+  return null;
+}
 
 function getInitialData() {
   const saved = localStorage.getItem(STORAGE_KEY);
@@ -161,18 +228,39 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const savedSession = localStorage.getItem(SESSION_KEY);
-    if (savedSession) {
-      try {
-        const sessionUser = JSON.parse(savedSession) as Profile | null;
-        if (sessionUser) {
-          setUser(sessionUser);
+    const restoreSession = async () => {
+      if (supabase && supabaseConfig.isConfigured) {
+        const { data: { session }, error } = await supabase.auth.getSession();
+        if (error) {
+          console.warn('Supabase session restore failed:', error.message);
         }
-      } catch {
-        localStorage.removeItem(SESSION_KEY);
+
+        if (session?.user) {
+          const userFromSupabase = await resolveSupabaseProfile(session.user.id, session.user.email ?? undefined);
+
+          if (userFromSupabase) {
+            setUser(userFromSupabase);
+            localStorage.setItem(SESSION_KEY, JSON.stringify(userFromSupabase));
+          }
+        }
+      } else {
+        const savedSession = localStorage.getItem(SESSION_KEY);
+        if (savedSession) {
+          try {
+            const sessionUser = JSON.parse(savedSession) as Profile | null;
+            if (sessionUser) {
+              setUser(sessionUser);
+            }
+          } catch {
+            localStorage.removeItem(SESSION_KEY);
+          }
+        }
       }
-    }
-    setLoading(false);
+
+      setLoading(false);
+    };
+
+    void restoreSession();
   }, []);
 
   useEffect(() => {
@@ -183,6 +271,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const cleaned = email.trim();
     const emailKey = cleaned.toLowerCase();
     const passwordKey = password.trim();
+
+    if (supabase && supabaseConfig.isConfigured) {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: cleaned,
+        password: passwordKey,
+      });
+
+      if (error) {
+        if (demoModeEnabled && cleaned === bootstrapAdmin.email.toLowerCase() && passwordKey === bootstrapAdmin.password) {
+          const demoProfile = profiles.find((profile) => profile.role === 'admin');
+          if (demoProfile) {
+            setUser(demoProfile);
+            localStorage.setItem(SESSION_KEY, JSON.stringify(demoProfile));
+            return;
+          }
+        }
+
+        throw new Error(error.message || 'Credenciales incorrectas.');
+      }
+
+      const profileData = await resolveSupabaseProfile(data.user.id, data.user.email ?? cleaned);
+
+      if (!profileData) {
+        throw new Error('El usuario no tiene un perfil válido en Supabase. Crea la fila en public.profiles con auth_user_id = session.user.id.');
+      }
+
+      setUser(profileData);
+      localStorage.setItem(SESSION_KEY, JSON.stringify(profileData));
+      return;
+    }
 
     const currentProfile = profiles.find(
       (profile) => profile.email.toLowerCase() === emailKey || (emailKey === 'admin' && profile.role === 'admin'),
@@ -242,10 +360,77 @@ export function AppProvider({ children }: { children: ReactNode }) {
     throw new Error('Credenciales incorrectas.');
   }, [profiles]);
 
-  const signOut = useCallback(() => {
+  const signOut = useCallback(async () => {
+    if (supabase && supabaseConfig.isConfigured) {
+      await supabase.auth.signOut();
+    }
     setUser(null);
     localStorage.removeItem(SESSION_KEY);
   }, []);
+
+  const updateProfileAvatar = useCallback(async (avatarUrl: string | File) => {
+    if (!user) return;
+
+    if (typeof avatarUrl === 'string') {
+      const nextUser = { ...user, avatarUrl };
+      setUser(nextUser);
+      setProfiles((current) =>
+        current.map((profile) => (profile.id === user.id ? { ...profile, avatarUrl } : profile)),
+      );
+      localStorage.setItem(SESSION_KEY, JSON.stringify(nextUser));
+
+      if (supabase && supabaseConfig.isConfigured) {
+        const { data: { user: authUser } } = await supabase.auth.getUser();
+        if (!authUser) return;
+
+        const { error } = await supabase
+          .from('profiles')
+          .update({ avatar_url: avatarUrl })
+          .eq('auth_user_id', authUser.id);
+
+        if (error) {
+          console.warn('No se pudo guardar el avatar en Supabase:', error.message);
+        }
+      }
+      return;
+    }
+
+    await uploadProfileAvatar(avatarUrl);
+  }, [user]);
+
+  const uploadProfileAvatar = useCallback(async (file: File) => {
+    if (!user || !supabase || !supabaseConfig.isConfigured) {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ''));
+        reader.onerror = () => reject(new Error('No se pudo leer la imagen.'));
+        reader.readAsDataURL(file);
+      });
+      await updateProfileAvatar(dataUrl);
+      return;
+    }
+
+    const safeFileName = `${user.id}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+    const { error: uploadError } = await supabase.storage
+      .from('avatars')
+      .upload(safeFileName, file, {
+        cacheControl: '3600',
+        upsert: true,
+      });
+
+    if (uploadError) {
+      throw new Error(uploadError.message || 'No se pudo subir la imagen.');
+    }
+
+    const { data: publicUrlData } = supabase.storage.from('avatars').getPublicUrl(safeFileName);
+    const publicUrl = publicUrlData?.publicUrl;
+
+    if (!publicUrl) {
+      throw new Error('No se pudo obtener la URL pública del avatar.');
+    }
+
+    await updateProfileAvatar(publicUrl);
+  }, [user]);
 
   const createAccount = useCallback(
     async ({ email, fullName, role, password, active = true }: { email: string; fullName: string; role: Role; password: string; active?: boolean }) => {
@@ -353,6 +538,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       demoMode: demoModeEnabled,
       signIn,
       signOut,
+      updateProfileAvatar,
+      uploadProfileAvatar,
       createAccount,
       createParticipant,
       updateParticipant,
@@ -361,7 +548,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       deleteActivity,
       assignActivityToGuest,
     }),
-    [activities, assignments, createAccount, createActivity, createParticipant, deleteActivity, loading, participants, profiles, signIn, signOut, updateActivity, updateParticipant, user, assignActivityToGuest],
+    [activities, assignments, createAccount, createActivity, createParticipant, deleteActivity, loading, participants, profiles, signIn, signOut, updateActivity, updateParticipant, user, updateProfileAvatar, uploadProfileAvatar, assignActivityToGuest],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

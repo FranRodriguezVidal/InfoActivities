@@ -59,7 +59,7 @@ const statusMessages = {
     'No hay necesidad de improvisar: la app está en su mejor momento.',
     'La plataforma responde con solvencia, orden y una sonrisa.',
   ],
-  REGULAR: [
+  AVERAGE: [
     'Todo marcha, aunque aún hay un pequeño ruido de fondo.',
     'La web funciona, pero todavía le falta ese último detalle pulido.',
     'No va mal; solo necesita una segunda pasada para quedar más fina.',
@@ -179,7 +179,7 @@ export function DashboardPage() {
 
   if (!user) return null;
 
-  const status = demoMode ? 'GOOD' : 'REGULAR';
+  const status = demoMode ? 'GOOD' : 'AVERAGE';
 
   const cards = [
     { title: 'Configuración', description: 'Gestión general, cuentas y roles.', icon: Settings2, visible: user.role === 'admin' },
@@ -192,17 +192,19 @@ export function DashboardPage() {
 
   return (
     <div className="page-shell">
-      <div className="page-header">
-        <div>
-          <h2>Panel de administración</h2>
+      <div className="page-header home-header">
+        <div className="home-header-copy">
+          <h2>Inicio</h2>
         </div>
       </div>
 
       <div className="stats-grid stats-grid-compact">
         {cards.filter((card) => card.visible).map(({ title, description, icon: Icon }) => (
           <div key={title} className="stat-card">
-            <div className="card-icon"><Icon size={20} /></div>
-            <h3>{title}</h3>
+            <div className="card-head">
+              <div className="card-icon"><Icon size={20} /></div>
+              <h3>{title}</h3>
+            </div>
             <p>{description}</p>
           </div>
         ))}
