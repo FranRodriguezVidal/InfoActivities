@@ -6,7 +6,10 @@ export const supabaseConfig = {
   isConfigured: Boolean(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY),
 };
 
-export const demoModeEnabled = (import.meta.env.VITE_DEMO_MODE ?? 'true').toLowerCase() === 'true';
+export const demoModeEnabled =
+  supabaseConfig.isConfigured
+    ? false
+    : (import.meta.env.VITE_DEMO_MODE ?? 'true').toLowerCase() === 'true';
 
 export const bootstrapAdmin = {
   email: (import.meta.env.VITE_BOOTSTRAP_ADMIN_EMAIL ?? (import.meta.env.DEV ? 'admin' : 'admin@local.test')).trim().toLowerCase(),

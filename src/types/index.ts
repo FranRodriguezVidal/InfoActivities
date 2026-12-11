@@ -7,6 +7,7 @@ export interface Profile {
   role: Role;
   active: boolean;
   avatarUrl?: string;
+  password?: string;
   createdAt: string;
 }
 

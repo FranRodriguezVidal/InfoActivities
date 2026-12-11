@@ -1,13 +1,43 @@
-import { useState } from 'react';
-import { UserPlus } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Pencil, Search, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
-import type { Role } from '../types';
+import type { Profile, Role } from '../types';
 
 export function AccountsPage() {
-  const { profiles, createAccount } = useAppContext();
+  const { profiles, createAccount, updateProfileByAdmin, deleteProfileByAdmin } = useAppContext();
   const [form, setForm] = useState({ fullName: '', email: '', password: '', role: 'volunteer' as Role, active: true });
+  const [search, setSearch] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState({ fullName: '', email: '', password: '', role: 'volunteer' as Role, active: true, adminPassword: '' });
+  const [deleteUser, setDeleteUser] = useState<Profile | null>(null);
+  const [deleteAdminPassword, setDeleteAdminPassword] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+
+  const filteredProfiles = useMemo(() => {
+    const normalized = search.trim().toLowerCase();
+    if (!normalized) return profiles;
+    return profiles.filter((profile) => profile.fullName.toLowerCase().includes(normalized) || profile.email.toLowerCase().includes(normalized));
+  }, [profiles, search]);
+
+  const openEdit = (profile: Profile) => {
+    setEditingId(profile.id);
+    setEditForm({
+      fullName: profile.fullName,
+      email: profile.email,
+      password: '',
+      role: profile.role,
+      active: profile.active,
+      adminPassword: '',
+    });
+    setError('');
+    setSuccess('');
+  };
+
+  const resetEdit = () => {
+    setEditingId(null);
+    setEditForm({ fullName: '', email: '', password: '', role: 'volunteer', active: true, adminPassword: '' });
+  };
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -20,6 +50,64 @@ export function AccountsPage() {
       setForm({ fullName: '', email: '', password: '', role: 'volunteer', active: true });
     } catch (creationError) {
       setError(creationError instanceof Error ? creationError.message : 'No se pudo crear la cuenta.');
+    }
+  };
+
+  const handleSaveEdit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError('');
+    setSuccess('');
+
+    if (!editingId) return;
+
+    try {
+      const profile = profiles.find((item) => item.id === editingId);
+      if (!profile) {
+        throw new Error('No se encontró la cuenta a editar.');
+      }
+
+      const nextPayload = {
+        id: profile.id,
+        fullName: editForm.fullName.trim(),
+        email: editForm.email.trim(),
+        role: editForm.role,
+        active: editForm.active,
+        password: editForm.password.trim(),
+        adminPassword: editForm.adminPassword.trim(),
+      };
+
+      if (!nextPayload.fullName || !nextPayload.email) {
+        throw new Error('Nombre y correo son obligatorios.');
+      }
+
+      if (!nextPayload.adminPassword) {
+        throw new Error('La contraseña de administrador es obligatoria para guardar cambios.');
+      }
+
+      await updateProfileByAdmin(nextPayload);
+      setSuccess('Usuario actualizado correctamente.');
+      resetEdit();
+    } catch (editError) {
+      setError(editError instanceof Error ? editError.message : 'No se pudo actualizar la cuenta.');
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteUser) return;
+    setError('');
+    setSuccess('');
+
+    try {
+      if (!deleteAdminPassword.trim()) {
+        throw new Error('Introduce la contraseña del administrador para confirmar la eliminación.');
+      }
+
+      await deleteProfileByAdmin({ profileId: deleteUser.id, adminPassword: deleteAdminPassword.trim() });
+      setSuccess('Usuario eliminado correctamente.');
+      setDeleteUser(null);
+      setDeleteAdminPassword('');
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : 'No se pudo eliminar la cuenta.');
     }
   };
 
@@ -72,19 +160,98 @@ export function AccountsPage() {
           <div className="block-header">
             <strong>Usuarios registrados</strong>
           </div>
+
+          <div className="search-row">
+            <Search size={16} color="#64748b" />
+            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar por nombre o correo" />
+          </div>
+
           <div className="list-table">
-            {profiles.map((profile) => (
-              <div key={profile.id} className="list-row">
+            {filteredProfiles.map((profile) => (
+              <div key={profile.id} className="list-row account-row">
                 <div>
                   <strong>{profile.fullName}</strong>
                   <small>{profile.email}</small>
                 </div>
-                <span>{profile.active ? 'Activa' : 'Inactiva'}</span>
+                <div className="account-actions">
+                  <span className={`status-badge ${profile.active ? 'success' : 'fail'}`}>{profile.active ? 'Activa' : 'Inactiva'}</span>
+                  <div className="button-group compact-actions">
+                    <button type="button" className="tiny-button" onClick={() => openEdit(profile)}><Pencil size={14} /> Editar</button>
+                    <button type="button" className="tiny-button danger" onClick={() => setDeleteUser(profile)}><Trash2 size={14} /> Eliminar</button>
+                  </div>
+                </div>
               </div>
             ))}
           </div>
         </section>
       </div>
+
+      {editingId && (
+        <div className="modal-overlay" onClick={resetEdit}>
+          <div className="modal-card" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Editar usuario</h3>
+              <button type="button" className="icon-button" onClick={resetEdit}>×</button>
+            </div>
+            <form className="modal-form" onSubmit={handleSaveEdit}>
+              <label>
+                <span>Nombre</span>
+                <input value={editForm.fullName} onChange={(event) => setEditForm({ ...editForm, fullName: event.target.value })} />
+              </label>
+              <label>
+                <span>Correo electrónico</span>
+                <input type="email" value={editForm.email} onChange={(event) => setEditForm({ ...editForm, email: event.target.value })} />
+              </label>
+              <label>
+                <span>Nueva contraseña (opcional)</span>
+                <input type="password" value={editForm.password} onChange={(event) => setEditForm({ ...editForm, password: event.target.value })} placeholder="Dejar vacío para no cambiarla" />
+              </label>
+              <label>
+                <span>Tipo de usuario</span>
+                <select value={editForm.role} onChange={(event) => setEditForm({ ...editForm, role: event.target.value as Role })}>
+                  <option value="admin">Administrador</option>
+                  <option value="volunteer">Voluntario</option>
+                  <option value="guest">Voluntario invitado</option>
+                </select>
+              </label>
+              <label className="checkbox-row">
+                <input type="checkbox" checked={editForm.active} onChange={(event) => setEditForm({ ...editForm, active: event.target.checked })} />
+                <span>Cuenta activa</span>
+              </label>
+              <label>
+                <span>Contraseña de administrador</span>
+                <input type="password" value={editForm.adminPassword} onChange={(event) => setEditForm({ ...editForm, adminPassword: event.target.value })} placeholder="Requerida para guardar" />
+              </label>
+              <div className="modal-actions">
+                <button type="button" className="secondary-button" onClick={resetEdit}>Cancelar</button>
+                <button type="submit" className="primary-button"><ShieldCheck size={16} /> Guardar cambios</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {deleteUser && (
+        <div className="modal-overlay" onClick={() => setDeleteUser(null)}>
+          <div className="modal-card" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Eliminar usuario</h3>
+              <button type="button" className="icon-button" onClick={() => setDeleteUser(null)}>×</button>
+            </div>
+            <p>¿Seguro que quieres eliminar a <strong>{deleteUser.fullName}</strong>? Esta acción requiere confirmar con la contraseña del administrador.</p>
+            <form className="modal-form" onSubmit={(event) => { event.preventDefault(); void handleDelete(); }}>
+              <label>
+                <span>Contraseña del administrador</span>
+                <input type="password" value={deleteAdminPassword} onChange={(event) => setDeleteAdminPassword(event.target.value)} placeholder="Introduce la contraseña del administrador" />
+              </label>
+              <div className="modal-actions">
+                <button type="button" className="secondary-button" onClick={() => setDeleteUser(null)}>Cancelar</button>
+                <button type="submit" className="primary-button danger-button"><Trash2 size={16} /> Eliminar</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

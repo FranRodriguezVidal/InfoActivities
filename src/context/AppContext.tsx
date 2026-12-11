@@ -20,6 +20,7 @@ const defaultProfiles: Profile[] = [
     fullName: 'Administrador',
     role: 'admin',
     active: true,
+    password: 'admin',
     createdAt: new Date().toISOString(),
   },
   {
@@ -28,6 +29,7 @@ const defaultProfiles: Profile[] = [
     fullName: 'Voluntario Demo',
     role: 'volunteer',
     active: true,
+    password: 'volunteer',
     createdAt: new Date().toISOString(),
   },
   {
@@ -36,6 +38,7 @@ const defaultProfiles: Profile[] = [
     fullName: 'Voluntario Invitado',
     role: 'guest',
     active: true,
+    password: 'guest',
     createdAt: new Date().toISOString(),
   },
 ];
@@ -110,6 +113,8 @@ interface AppContextValue {
   changePassword: (payload: { currentPassword: string; newPassword: string; adminPassword: string }) => Promise<void>;
   changeEmail: (payload: { newEmail: string; adminPassword: string }) => Promise<void>;
   createAccount: (payload: { email: string; fullName: string; role: Role; password: string; active?: boolean }) => Promise<void>;
+  updateProfileByAdmin: (payload: { id: string; fullName: string; email: string; role: Role; active: boolean; password?: string; adminPassword: string }) => Promise<void>;
+  deleteProfileByAdmin: (payload: { profileId: string; adminPassword: string }) => Promise<void>;
   createParticipant: (participant: Omit<Participant, 'id' | 'createdAt' | 'updatedAt'>) => void;
   updateParticipant: (participantId: string, changes: Partial<Participant>) => void;
   createActivity: (activity: Omit<Activity, 'id' | 'createdAt' | 'updatedAt'>) => void;
@@ -314,7 +319,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
           if (userFromSupabase) {
             const effectiveUser = savedSessionUser && savedSessionUser.id === userFromSupabase.id
-              ? { ...userFromSupabase, ...savedSessionUser }
+              ? { ...savedSessionUser, ...userFromSupabase }
               : userFromSupabase;
 
             setUser(effectiveUser);
@@ -357,7 +362,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
 
       if (error) {
-          if (demoModeEnabled && cleaned === bootstrapAdmin.email.toLowerCase() && passwordKey === bootstrapAdmin.password) {
+        if (demoModeEnabled && cleaned === bootstrapAdmin.email.toLowerCase() && passwordKey === bootstrapAdmin.password) {
           const demoProfile = profiles.find((profile) => profile.role === 'admin');
           if (demoProfile) {
             setUser(demoProfile);
@@ -372,11 +377,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const profileData = await resolveSupabaseProfile(data.user.id, data.user.email ?? cleaned);
 
       if (!profileData) {
-        throw new Error('El usuario no tiene un perfil válido en Supabase. Crea la fila en public.profiles con auth_user_id = session.user.id.');
+        throw new Error('El usuario no tiene un perfil válido en Supabase. Revisa la fila public.profiles asociada a este usuario en Supabase.');
       }
 
-      setUser(profileData);
-      localStorage.setItem(SESSION_KEY, JSON.stringify(profileData));
+      const nextUser = {
+        ...profileData,
+        email: data.user.email ?? profileData.email,
+        fullName: profileData.fullName || (data.user.user_metadata?.full_name as string) || 'Usuario',
+      };
+
+      setUser(nextUser);
+      localStorage.setItem(SESSION_KEY, JSON.stringify(nextUser));
       return;
     }
 
@@ -622,6 +633,73 @@ export function AppProvider({ children }: { children: ReactNode }) {
         throw new Error('Ya existe un usuario con ese correo.');
       }
 
+      if (supabase && supabaseConfig.isConfigured) {
+        const { data: existingAuthUsers, error: userCheckError } = await supabase.auth.admin.listUsers();
+        if (!userCheckError && existingAuthUsers?.users) {
+          const alreadyExists = existingAuthUsers.users.some((item) => item.email?.toLowerCase() === normalizedEmail.toLowerCase());
+          if (alreadyExists) {
+            throw new Error('Ya existe un usuario con ese correo en Supabase Auth.');
+          }
+        }
+
+        if (!password.trim()) {
+          throw new Error('La contraseña inicial es obligatoria para crear el usuario en Supabase.');
+        }
+
+        if (password.trim().length < 6) {
+          throw new Error('La contraseña inicial debe tener al menos 6 caracteres.');
+        }
+
+        const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+          email: normalizedEmail,
+          password: password.trim(),
+          options: {
+            data: {
+              full_name: fullName.trim(),
+              role,
+            },
+          },
+        });
+
+        if (signUpData?.user && !signUpData.session) {
+          console.info('Registro de usuario pendiente de confirmación por email. El usuario existe en Auth y se sincroniza con perfil cuando confirme el email.');
+        }
+
+        if (signUpError) {
+          throw new Error(signUpError.message || 'No se pudo crear la cuenta en Supabase.');
+        }
+
+        const authUserId = signUpData.user?.id;
+        if (!authUserId) {
+          throw new Error('La cuenta se creó en Auth, pero no se recibió el usuario asociado.');
+        }
+
+        const { data: profileData, error: profileError } = await supabase
+          .from('profiles')
+          .upsert({
+            auth_user_id: authUserId,
+            full_name: fullName.trim(),
+            email: normalizedEmail,
+            role,
+            active,
+          }, { onConflict: 'auth_user_id' })
+          .select('*')
+          .single();
+
+        if (profileData && profileData.auth_user_id) {
+          const profileToAdd = mapProfileFromSupabase(profileData);
+          setProfiles((current) => [profileToAdd, ...current.filter((profile) => profile.email.toLowerCase() !== normalizedEmail.toLowerCase())]);
+        }
+
+        if (profileError) {
+          throw new Error(profileError.message || 'No se pudo crear el perfil del usuario en Supabase.');
+        }
+
+        const nextProfile = mapProfileFromSupabase(profileData);
+        setProfiles((current) => [nextProfile, ...current.filter((profile) => profile.email.toLowerCase() !== normalizedEmail.toLowerCase())]);
+        return;
+      }
+
       if (!supabaseConfig.isConfigured && password.trim().length < 4) {
         throw new Error('La contraseña inicial debe tener al menos 4 caracteres.');
       }
@@ -632,6 +710,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         fullName: fullName.trim(),
         role,
         active,
+        password: password.trim() || undefined,
         createdAt: new Date().toISOString(),
       };
 
@@ -639,6 +718,97 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [profiles],
   );
+
+  const updateProfileByAdmin = useCallback(async ({ id, fullName, email, role, active, password, adminPassword }: { id: string; fullName: string; email: string; role: Role; active: boolean; password?: string; adminPassword: string }) => {
+    if (!user || user.role !== 'admin') {
+      throw new Error('Solo el administrador puede editar usuarios.');
+    }
+
+    if (!adminPassword.trim()) {
+      throw new Error('La contraseña de administrador es obligatoria.');
+    }
+
+    if (adminPassword.trim() !== bootstrapAdmin.password) {
+      throw new Error('La contraseña de administrador no es correcta.');
+    }
+
+    const normalizedEmail = email.trim();
+    const normalizedName = fullName.trim();
+    if (!normalizedEmail || !normalizedName) {
+      throw new Error('Nombre y correo son obligatorios.');
+    }
+
+    const targetProfile = profiles.find((profile) => profile.id === id);
+    if (supabase && supabaseConfig.isConfigured && targetProfile?.id) {
+      const authUserId = targetProfile.id;
+      const payload: Record<string, unknown> = {
+        full_name: normalizedName,
+        email: normalizedEmail,
+        role,
+        active,
+      };
+
+      const { error: profileUpdateError } = await supabase
+        .from('profiles')
+        .update(payload)
+        .eq('id', authUserId)
+        .select();
+
+      if (profileUpdateError) {
+        throw new Error(profileUpdateError.message || 'No se pudo actualizar el usuario en Supabase.');
+      }
+
+      if (password && password.trim()) {
+        const { error: passwordError } = await supabase.auth.admin.updateUserById(targetProfile.id, {
+          password: password.trim(),
+        });
+
+        if (passwordError) {
+          throw new Error(passwordError.message || 'No se pudo cambiar la contraseña del usuario desde Supabase.');
+        }
+      }
+    }
+
+    setProfiles((current) => current.map((profile) => {
+      if (profile.id !== id) return profile;
+
+      const nextProfile: Profile = {
+        ...profile,
+        fullName: normalizedName,
+        email: normalizedEmail,
+        role,
+        active,
+        ...(password && password.trim() ? { password: password.trim() } : {}),
+      };
+
+      return nextProfile;
+    }));
+
+    if (user.id === id) {
+      setUser((current) => (current ? { ...current, fullName: normalizedName, email: normalizedEmail, role, active } : current));
+    }
+  }, [profiles, user]);
+
+  const deleteProfileByAdmin = useCallback(async ({ profileId, adminPassword }: { profileId: string; adminPassword: string }) => {
+    if (!user || user.role !== 'admin') {
+      throw new Error('Solo el administrador puede eliminar usuarios.');
+    }
+
+    if (!adminPassword.trim()) {
+      throw new Error('La contraseña del administrador es obligatoria para eliminar la cuenta.');
+    }
+
+    if (adminPassword.trim() !== bootstrapAdmin.password) {
+      throw new Error('La contraseña del administrador no es correcta.');
+    }
+
+    const targetProfile = profiles.find((profile) => profile.id === profileId);
+    if (!targetProfile) {
+      throw new Error('No se encontró el usuario a eliminar.');
+    }
+
+    setProfiles((current) => current.filter((profile) => profile.id !== profileId));
+  }, [profiles, user]);
 
   const createParticipant = useCallback((payload: Omit<Participant, 'id' | 'createdAt' | 'updatedAt'>) => {
     const record: Participant = {
@@ -721,6 +891,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       changePassword,
       changeEmail,
       createAccount,
+      updateProfileByAdmin,
+      deleteProfileByAdmin,
       createParticipant,
       updateParticipant,
       createActivity,
@@ -728,7 +900,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       deleteActivity,
       assignActivityToGuest,
     }),
-    [activities, assignments, changeEmail, changePassword, createAccount, createActivity, createParticipant, deleteActivity, loading, participants, profiles, signIn, signOut, updateActivity, updateParticipant, user, updateProfileAvatar, uploadProfileAvatar, assignActivityToGuest],
+    [activities, assignments, changeEmail, changePassword, createAccount, createActivity, createParticipant, deleteActivity, deleteProfileByAdmin, loading, participants, profiles, signIn, signOut, updateActivity, updateParticipant, updateProfileByAdmin, user, updateProfileAvatar, uploadProfileAvatar, assignActivityToGuest],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
