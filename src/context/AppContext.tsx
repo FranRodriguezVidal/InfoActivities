@@ -137,6 +137,8 @@ async function resolveSupabaseProfile(userId: string, fallbackEmail?: string) {
     return null;
   }
 
+  const normalizedFallbackEmail = fallbackEmail?.trim().toLowerCase();
+
   const byUserId = await supabase
     .from('profiles')
     .select('*')
@@ -144,7 +146,21 @@ async function resolveSupabaseProfile(userId: string, fallbackEmail?: string) {
     .maybeSingle();
 
   if (!byUserId.error && byUserId.data) {
-    return mapProfileFromSupabase(byUserId.data);
+    const profile = mapProfileFromSupabase(byUserId.data);
+    if (normalizedFallbackEmail && profile.email?.toLowerCase() !== normalizedFallbackEmail) {
+      const { data: updatedData, error: updateError } = await supabase
+        .from('profiles')
+        .update({ email: normalizedFallbackEmail })
+        .eq('id', byUserId.data.id)
+        .select('*')
+        .single();
+
+      if (!updateError && updatedData) {
+        return mapProfileFromSupabase(updatedData);
+      }
+    }
+
+    return profile;
   }
 
   if (fallbackEmail) {
@@ -168,7 +184,21 @@ async function resolveSupabaseProfile(userId: string, fallbackEmail?: string) {
         }
       }
 
-      return mapProfileFromSupabase(byEmail.data);
+      const profile = mapProfileFromSupabase(byEmail.data);
+      if (profile.email?.toLowerCase() !== normalizedEmail) {
+        const { data: updatedData, error: updateError } = await supabase
+          .from('profiles')
+          .update({ email: normalizedEmail })
+          .eq('id', byEmail.data.id)
+          .select('*')
+          .single();
+
+        if (!updateError && updatedData) {
+          return mapProfileFromSupabase(updatedData);
+        }
+      }
+
+      return profile;
     }
   }
 
@@ -262,6 +292,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const restoreSession = async () => {
+      let savedSessionUser: Profile | null = null;
+      const savedSession = localStorage.getItem(SESSION_KEY);
+
+      if (savedSession) {
+        try {
+          savedSessionUser = JSON.parse(savedSession) as Profile | null;
+        } catch {
+          localStorage.removeItem(SESSION_KEY);
+        }
+      }
+
       if (supabase && supabaseConfig.isConfigured) {
         const { data: { session }, error } = await supabase.auth.getSession();
         if (error) {
@@ -272,22 +313,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
           const userFromSupabase = await resolveSupabaseProfile(session.user.id, session.user.email ?? undefined);
 
           if (userFromSupabase) {
-            setUser(userFromSupabase);
-            localStorage.setItem(SESSION_KEY, JSON.stringify(userFromSupabase));
+            const effectiveUser = savedSessionUser && savedSessionUser.id === userFromSupabase.id
+              ? { ...userFromSupabase, ...savedSessionUser }
+              : userFromSupabase;
+
+            setUser(effectiveUser);
+            localStorage.setItem(SESSION_KEY, JSON.stringify(effectiveUser));
+            setLoading(false);
+            return;
           }
-        }
-      } else {
-        const savedSession = localStorage.getItem(SESSION_KEY);
-        if (savedSession) {
-          try {
-            const sessionUser = JSON.parse(savedSession) as Profile | null;
-            if (sessionUser) {
-              setUser(sessionUser);
-            }
-          } catch {
-            localStorage.removeItem(SESSION_KEY);
+
+          if (savedSessionUser) {
+            setUser(savedSessionUser);
+            localStorage.setItem(SESSION_KEY, JSON.stringify(savedSessionUser));
           }
+        } else if (savedSessionUser) {
+          setUser(savedSessionUser);
+          localStorage.setItem(SESSION_KEY, JSON.stringify(savedSessionUser));
         }
+      } else if (savedSessionUser) {
+        setUser(savedSessionUser);
       }
 
       setLoading(false);
@@ -533,7 +578,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         throw new Error(data?.message || 'No se pudo solicitar el cambio de correo.');
       }
 
-      setUser((current) => (current ? { ...current, email: normalizedEmail } : current));
+      setUser((current) => {
+        if (!current) return current;
+        const nextUser = { ...current, email: normalizedEmail };
+        localStorage.setItem(SESSION_KEY, JSON.stringify(nextUser));
+        return nextUser;
+      });
+
+      setProfiles((current) => {
+        const updated = current.map((profile) => (profile.id === user.id ? { ...profile, email: normalizedEmail } : profile));
+        return updated;
+      });
       return;
     } catch (error) {
       const message = error instanceof Error ? error.message : 'No se pudo cambiar el correo.';

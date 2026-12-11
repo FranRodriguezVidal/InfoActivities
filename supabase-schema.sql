@@ -1,13 +1,13 @@
--- InfoActivities: esquema inicial seguro para Supabase
--- Ejecuta este SQL en el SQL editor de Supabase.
+-- InfoActivities: esquema seguro y reejecutable para Supabase
+-- Ejecuta este SQL en el SQL editor de Supabase una sola vez.
 
 create extension if not exists pgcrypto;
 
 create table if not exists public.profiles (
   id uuid primary key default gen_random_uuid(),
-  auth_user_id uuid references auth.users(id) on delete cascade unique,
+  auth_user_id uuid references auth.users(id) on delete cascade,
   full_name text not null,
-  email text not null unique,
+  email text not null,
   role text not null check (role in ('admin', 'volunteer', 'guest')),
   active boolean not null default true,
   avatar_url text,
@@ -45,39 +45,44 @@ create table if not exists public.activity_assignments (
   unique (activity_id, profile_id)
 );
 
-create or replace function public.handle_new_user()
-returns trigger
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-  insert into public.profiles (auth_user_id, full_name, email, role, active)
-  values (
-    new.id,
-    coalesce(nullif(trim(new.raw_user_meta_data ->> 'full_name'), ''), split_part(new.email, '@', 1)),
-    new.email,
-    'volunteer',
-    true
-  )
-  on conflict (auth_user_id) do update set
-    full_name = coalesce(excluded.full_name, public.profiles.full_name),
-    email = excluded.email,
-    updated_at = now();
+create unique index if not exists profiles_auth_user_id_unique
+  on public.profiles (auth_user_id)
+  where auth_user_id is not null;
 
-  return new;
-end;
-$$;
+create unique index if not exists profiles_email_unique
+  on public.profiles (lower(email));
 
+alter table public.profiles
+  enable row level security;
+
+alter table public.participants
+  enable row level security;
+
+alter table public.activities
+  enable row level security;
+
+alter table public.activity_assignments
+  enable row level security;
+
+-- Limpieza de dependencias para poder reejecutar el script.
 drop trigger if exists on_auth_user_created on auth.users;
-create trigger on_auth_user_created
-after insert on auth.users
-for each row execute procedure public.handle_new_user();
 
-alter table public.profiles enable row level security;
-alter table public.participants enable row level security;
-alter table public.activities enable row level security;
-alter table public.activity_assignments enable row level security;
+drop policy if exists "profiles_admin_all" on public.profiles;
+drop policy if exists "profiles_self_read" on public.profiles;
+drop policy if exists "profiles_self_insert" on public.profiles;
+drop policy if exists "profiles_self_update" on public.profiles;
+drop policy if exists "participants_volunteers_read" on public.participants;
+drop policy if exists "participants_admin_manage" on public.participants;
+drop policy if exists "activities_admin_manage" on public.activities;
+drop policy if exists "activities_role_read" on public.activities;
+drop policy if exists "activities_guest_assigned_only" on public.activities;
+drop policy if exists "assignments_admin_manage" on public.activity_assignments;
+drop policy if exists "assignments_guest_self_read" on public.activity_assignments;
+drop policy if exists "assignments_admin_read" on public.activity_assignments;
+
+drop function if exists public.is_admin_user() cascade;
+drop function if exists public.ensure_profile_for_current_user(text, text, text) cascade;
+drop function if exists public.handle_new_user() cascade;
 
 create or replace function public.is_admin_user()
 returns boolean
@@ -143,7 +148,34 @@ begin
 end;
 $$;
 
-drop policy if exists "profiles_admin_all" on public.profiles;
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.profiles (auth_user_id, full_name, email, role, active)
+  values (
+    new.id,
+    coalesce(nullif(trim(new.raw_user_meta_data ->> 'full_name'), ''), split_part(new.email, '@', 1)),
+    new.email,
+    'volunteer',
+    true
+  )
+  on conflict (auth_user_id) do update set
+    full_name = coalesce(excluded.full_name, public.profiles.full_name),
+    email = excluded.email,
+    updated_at = now();
+
+  return new;
+end;
+$$;
+
+create trigger on_auth_user_created
+after insert on auth.users
+for each row execute procedure public.handle_new_user();
+
 create policy "profiles_admin_all"
 on public.profiles
 for all
@@ -154,7 +186,6 @@ with check (
   auth.uid() is not null and public.is_admin_user()
 );
 
-drop policy if exists "profiles_self_read" on public.profiles;
 create policy "profiles_self_read"
 on public.profiles
 for select
@@ -164,7 +195,6 @@ using (
   )
 );
 
-drop policy if exists "profiles_self_insert" on public.profiles;
 create policy "profiles_self_insert"
 on public.profiles
 for insert
@@ -172,7 +202,6 @@ with check (
   auth.uid() is not null and auth_user_id = auth.uid()
 );
 
-drop policy if exists "profiles_self_update" on public.profiles;
 create policy "profiles_self_update"
 on public.profiles
 for update
@@ -187,18 +216,19 @@ with check (
   )
 );
 
-drop policy if exists "participants_volunteers_read" on public.participants;
 create policy "participants_volunteers_read"
 on public.participants
 for select
 using (
   auth.uid() is not null and exists (
-    select 1 from public.profiles p
-    where p.auth_user_id = auth.uid() and p.role in ('admin', 'volunteer')
+    select 1
+    from public.profiles p
+    where p.auth_user_id = auth.uid()
+      and p.role in ('admin', 'volunteer')
+      and p.active = true
   )
 );
 
-drop policy if exists "participants_admin_manage" on public.participants;
 create policy "participants_admin_manage"
 on public.participants
 for all
@@ -209,7 +239,6 @@ with check (
   auth.uid() is not null and public.is_admin_user()
 );
 
-drop policy if exists "activities_admin_manage" on public.activities;
 create policy "activities_admin_manage"
 on public.activities
 for all
@@ -220,18 +249,19 @@ with check (
   auth.uid() is not null and public.is_admin_user()
 );
 
-drop policy if exists "activities_role_read" on public.activities;
 create policy "activities_role_read"
 on public.activities
 for select
 using (
   auth.uid() is not null and exists (
-    select 1 from public.profiles p
-    where p.auth_user_id = auth.uid() and p.role in ('admin', 'volunteer')
+    select 1
+    from public.profiles p
+    where p.auth_user_id = auth.uid()
+      and p.role in ('admin', 'volunteer')
+      and p.active = true
   )
 );
 
-drop policy if exists "activities_guest_assigned_only" on public.activities;
 create policy "activities_guest_assigned_only"
 on public.activities
 for select
@@ -243,10 +273,10 @@ using (
     where aa.activity_id = activities.id
       and p.auth_user_id = auth.uid()
       and p.role = 'guest'
+      and p.active = true
   )
 );
 
-drop policy if exists "assignments_admin_manage" on public.activity_assignments;
 create policy "assignments_admin_manage"
 on public.activity_assignments
 for all
@@ -257,7 +287,6 @@ with check (
   auth.uid() is not null and public.is_admin_user()
 );
 
-drop policy if exists "assignments_guest_self_read" on public.activity_assignments;
 create policy "assignments_guest_self_read"
 on public.activity_assignments
 for select
@@ -268,10 +297,10 @@ using (
     where p.auth_user_id = auth.uid()
       and p.id = activity_assignments.profile_id
       and p.role = 'guest'
+      and p.active = true
   )
 );
 
-drop policy if exists "assignments_admin_read" on public.activity_assignments;
 create policy "assignments_admin_read"
 on public.activity_assignments
 for select

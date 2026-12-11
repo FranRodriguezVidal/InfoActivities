@@ -155,8 +155,8 @@ export function ProfilePage() {
               aria-label="Subir foto de perfil"
             />
           </button>
-          <button type="button" className="secondary-button" onClick={() => setShowEmailModal(true)} aria-label="Cambiar correo con la función segura de Supabase">
-            <Mail size={16} /> Cambiar correo (prueba backend)
+          <button type="button" className="secondary-button" onClick={() => setShowEmailModal(true)} aria-label="Cambiar correo">
+            <Mail size={16} /> Cambiar correo
           </button>
           <button type="button" className="secondary-button" onClick={() => setShowPasswordModal(true)}>
             <KeyRound size={16} /> Cambiar contraseña
