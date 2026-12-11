@@ -2,6 +2,7 @@ export type Role = 'admin' | 'volunteer' | 'guest';
 
 export interface Profile {
   id: string;
+  authUserId?: string;
   email: string;
   fullName: string;
   role: Role;

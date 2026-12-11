@@ -11,6 +11,7 @@ export function AccountsPage() {
   const [editForm, setEditForm] = useState({ fullName: '', email: '', password: '', role: 'volunteer' as Role, active: true, adminPassword: '' });
   const [deleteUser, setDeleteUser] = useState<Profile | null>(null);
   const [deleteAdminPassword, setDeleteAdminPassword] = useState('');
+  const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -96,6 +97,7 @@ export function AccountsPage() {
     if (!deleteUser) return;
     setError('');
     setSuccess('');
+    setIsDeleting(true);
 
     try {
       if (!deleteAdminPassword.trim()) {
@@ -108,6 +110,8 @@ export function AccountsPage() {
       setDeleteAdminPassword('');
     } catch (deleteError) {
       setError(deleteError instanceof Error ? deleteError.message : 'No se pudo eliminar la cuenta.');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -246,7 +250,9 @@ export function AccountsPage() {
               </label>
               <div className="modal-actions">
                 <button type="button" className="secondary-button" onClick={() => setDeleteUser(null)}>Cancelar</button>
-                <button type="submit" className="primary-button danger-button"><Trash2 size={16} /> Eliminar</button>
+                <button type="submit" className="primary-button danger-button" disabled={isDeleting}>
+                  {isDeleting ? 'Eliminando...' : 'Eliminar'}
+                </button>
               </div>
             </form>
           </div>

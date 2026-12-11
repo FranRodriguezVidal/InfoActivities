@@ -128,6 +128,7 @@ const AppContext = createContext<AppContextValue | undefined>(undefined);
 function mapProfileFromSupabase(profileData: any): Profile {
   return {
     id: profileData.id,
+    authUserId: profileData.auth_user_id ?? undefined,
     email: profileData.email,
     fullName: profileData.full_name,
     role: profileData.role,
@@ -135,6 +136,23 @@ function mapProfileFromSupabase(profileData: any): Profile {
     avatarUrl: profileData.avatar_url,
     createdAt: profileData.created_at,
   };
+}
+
+async function loadProfilesFromSupabase(): Promise<Profile[]> {
+  if (!supabase || !supabaseConfig.isConfigured) {
+    return [];
+  }
+
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    throw new Error(error.message || 'No se pudieron cargar los usuarios de Supabase.');
+  }
+
+  return (data ?? []).map(mapProfileFromSupabase);
 }
 
 async function resolveSupabaseProfile(userId: string, fallbackEmail?: string) {
@@ -252,6 +270,15 @@ async function resolveSupabaseProfile(userId: string, fallbackEmail?: string) {
 }
 
 function getInitialData() {
+  if (supabase && supabaseConfig.isConfigured) {
+    return {
+      profiles: [] as Profile[],
+      participants: defaultParticipants,
+      activities: defaultActivities,
+      assignments: defaultAssignments,
+    };
+  }
+
   const saved = localStorage.getItem(STORAGE_KEY);
 
   if (!saved) {
@@ -325,6 +352,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
             setUser(effectiveUser);
             localStorage.setItem(SESSION_KEY, JSON.stringify(effectiveUser));
             setLoading(false);
+
+            try {
+              const nextProfiles = await loadProfilesFromSupabase();
+              setProfiles(nextProfiles);
+            } catch {
+              // Se mantiene la sesión aunque la carga de perfiles falle temporalmente.
+            }
             return;
           }
 
@@ -347,7 +381,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ profiles, participants, activities, assignments }));
+    if (!supabase || !supabaseConfig.isConfigured) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ profiles, participants, activities, assignments }));
+    }
   }, [profiles, participants, activities, assignments]);
 
   const signIn = useCallback(async (email: string, password: string) => {
@@ -378,6 +414,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       if (!profileData) {
         throw new Error('El usuario no tiene un perfil válido en Supabase. Revisa la fila public.profiles asociada a este usuario en Supabase.');
+      }
+
+      try {
+        const nextProfiles = await loadProfilesFromSupabase();
+        setProfiles(nextProfiles);
+      } catch {
+        // La sesión entra igualmente; la sincronización de perfiles se reintenta más adelante.
       }
 
       const nextUser = {
@@ -613,8 +656,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         throw new Error('La función segura de Supabase no está disponible en este momento. Despliega request-profile-email-change en Supabase y vuelve a intentarlo.');
       }
 
-      if (normalizedMessage.includes('too many requests') || normalizedMessage.includes('429')) {
-        throw new Error('Se han enviado demasiadas solicitudes de cambio de correo. Espera unos minutos e inténtalo de nuevo.');
+      if (
+        normalizedMessage.includes('too many requests') ||
+        normalizedMessage.includes('429') ||
+        normalizedMessage.includes('rate limit') ||
+        normalizedMessage.includes('email rate limit exceeded')
+      ) {
+        throw new Error('Supabase ha bloqueado temporalmente la solicitud por límite de emails. Espera unos minutos y vuelve a intentarlo.');
       }
 
       throw new Error(message);
@@ -686,13 +734,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
           .select('*')
           .single();
 
-        if (profileData && profileData.auth_user_id) {
-          const profileToAdd = mapProfileFromSupabase(profileData);
-          setProfiles((current) => [profileToAdd, ...current.filter((profile) => profile.email.toLowerCase() !== normalizedEmail.toLowerCase())]);
-        }
-
         if (profileError) {
           throw new Error(profileError.message || 'No se pudo crear el perfil del usuario en Supabase.');
+        }
+
+        if (profileData && profileData.auth_user_id) {
+          const refreshedProfiles = await loadProfilesFromSupabase();
+          setProfiles(refreshedProfiles);
+          return;
         }
 
         const nextProfile = mapProfileFromSupabase(profileData);
@@ -739,8 +788,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     const targetProfile = profiles.find((profile) => profile.id === id);
-    if (supabase && supabaseConfig.isConfigured && targetProfile?.id) {
-      const authUserId = targetProfile.id;
+    if (supabase && supabaseConfig.isConfigured && targetProfile) {
+      const authUserId = targetProfile.authUserId ?? targetProfile.id;
       const payload: Record<string, unknown> = {
         full_name: normalizedName,
         email: normalizedEmail,
@@ -751,15 +800,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const { error: profileUpdateError } = await supabase
         .from('profiles')
         .update(payload)
-        .eq('id', authUserId)
+        .eq('auth_user_id', authUserId)
         .select();
 
       if (profileUpdateError) {
-        throw new Error(profileUpdateError.message || 'No se pudo actualizar el usuario en Supabase.');
+        const fallback = await supabase
+          .from('profiles')
+          .update(payload)
+          .eq('id', targetProfile.id)
+          .select();
+
+        if (fallback.error) {
+          throw new Error(profileUpdateError.message || 'No se pudo actualizar el usuario en Supabase.');
+        }
       }
 
       if (password && password.trim()) {
-        const { error: passwordError } = await supabase.auth.admin.updateUserById(targetProfile.id, {
+        const { error: passwordError } = await supabase.auth.admin.updateUserById(authUserId, {
           password: password.trim(),
         });
 
@@ -767,6 +824,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
           throw new Error(passwordError.message || 'No se pudo cambiar la contraseña del usuario desde Supabase.');
         }
       }
+
+      const refreshedProfiles = await loadProfilesFromSupabase();
+      setProfiles(refreshedProfiles);
+      return;
     }
 
     setProfiles((current) => current.map((profile) => {
@@ -807,8 +868,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
       throw new Error('No se encontró el usuario a eliminar.');
     }
 
+    if (supabase && supabaseConfig.isConfigured) {
+      const authUserId = targetProfile.authUserId ?? targetProfile.id;
+
+      const { error: profileDeleteError } = await supabase
+        .from('profiles')
+        .delete()
+        .eq('id', targetProfile.id);
+
+      if (profileDeleteError) {
+        throw new Error(profileDeleteError.message || 'No se pudo eliminar el perfil del usuario en Supabase.');
+      }
+
+      const { error: authDeleteError } = await supabase.auth.admin.deleteUser(authUserId);
+      if (authDeleteError) {
+        throw new Error(authDeleteError.message || 'No se pudo eliminar la cuenta en Supabase Auth.');
+      }
+
+      const refreshedProfiles = await loadProfilesFromSupabase();
+      setProfiles(refreshedProfiles);
+      return;
+    }
+
     setProfiles((current) => current.filter((profile) => profile.id !== profileId));
-  }, [profiles, user]);
+  }, [profiles, supabase, user]);
 
   const createParticipant = useCallback((payload: Omit<Participant, 'id' | 'createdAt' | 'updatedAt'>) => {
     const record: Participant = {
