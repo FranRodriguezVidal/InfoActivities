@@ -588,7 +588,6 @@ a { color: inherit; text-decoration: none; }
   html, body, #root {
     height: 100%;
     overflow-x: hidden;
-    overflow-y: hidden;
     overscroll-behavior: none;
   }
 
@@ -600,14 +599,15 @@ a { color: inherit; text-decoration: none; }
   .main-panel,
   .main-panel-wide {
     min-height: 100dvh;
-    height: 100dvh;
-    overflow: hidden;
+    height: auto;
+    overflow: visible;
   }
 
   .page-shell {
     padding: 18px 16px 20px;
     height: auto;
     overflow: visible;
+    -webkit-overflow-scrolling: touch;
   }
   .page-header, .split-header { flex-direction: column; align-items: flex-start; }
   .form-grid.compact { grid-template-columns: 1fr; }
@@ -690,6 +690,13 @@ a { color: inherit; text-decoration: none; }
     height: 100dvh;
     padding: 16px;
     overflow: hidden;
+  }
+
+  .app-shell .page-shell,
+  .main-panel .page-shell,
+  .main-panel-wide .page-shell {
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
   }
   .login-card {
     padding: 24px 18px 18px;
