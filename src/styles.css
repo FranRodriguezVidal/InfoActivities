@@ -588,7 +588,8 @@ a { color: inherit; text-decoration: none; }
   html, body, #root {
     height: 100%;
     overflow-x: hidden;
-    overflow-y: auto;
+    overflow-y: hidden;
+    overscroll-behavior: none;
   }
 
   body {
@@ -599,8 +600,8 @@ a { color: inherit; text-decoration: none; }
   .main-panel,
   .main-panel-wide {
     min-height: 100dvh;
-    height: auto;
-    overflow: visible;
+    height: 100dvh;
+    overflow: hidden;
   }
 
   .page-shell {
@@ -686,6 +687,7 @@ a { color: inherit; text-decoration: none; }
   }
   .login-page {
     min-height: 100dvh;
+    height: 100dvh;
     padding: 16px;
     overflow: hidden;
   }
