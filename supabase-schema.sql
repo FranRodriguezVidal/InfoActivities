@@ -55,16 +55,21 @@ begin
   insert into public.profiles (auth_user_id, full_name, email, role, active)
   values (
     new.id,
-    coalesce(new.raw_user_meta_data ->> 'full_name', split_part(new.email, '@', 1)),
+    coalesce(nullif(trim(new.raw_user_meta_data ->> 'full_name'), ''), split_part(new.email, '@', 1)),
     new.email,
     'volunteer',
     true
   )
-  on conflict (auth_user_id) do nothing;
+  on conflict (auth_user_id) do update set
+    full_name = coalesce(excluded.full_name, public.profiles.full_name),
+    email = excluded.email,
+    updated_at = now();
+
   return new;
 end;
 $$;
 
+drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
 after insert on auth.users
 for each row execute procedure public.handle_new_user();
@@ -90,7 +95,56 @@ as $$
   );
 $$;
 
-create policy "Admin can manage all profiles"
+create or replace function public.ensure_profile_for_current_user(p_email text, p_full_name text default null, p_role text default 'volunteer')
+returns public.profiles
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_profile public.profiles;
+  v_email text := lower(trim(coalesce(p_email, '')));
+  v_full_name text := nullif(trim(coalesce(p_full_name, '')), '');
+  v_role text := lower(trim(coalesce(p_role, 'volunteer')));
+begin
+  if auth.uid() is null then
+    raise exception 'Usuario no autenticado';
+  end if;
+
+  if v_email = '' then
+    raise exception 'Email obligatorio';
+  end if;
+
+  if v_full_name is null then
+    v_full_name := split_part(v_email, '@', 1);
+  end if;
+
+  if v_role not in ('admin', 'volunteer', 'guest') then
+    v_role := 'volunteer';
+  end if;
+
+  insert into public.profiles (auth_user_id, full_name, email, role, active)
+  values (
+    auth.uid(),
+    v_full_name,
+    v_email,
+    v_role,
+    true
+  )
+  on conflict (auth_user_id) do update set
+    full_name = excluded.full_name,
+    email = excluded.email,
+    role = excluded.role,
+    active = true,
+    updated_at = now()
+  returning * into v_profile;
+
+  return v_profile;
+end;
+$$;
+
+drop policy if exists "profiles_admin_all" on public.profiles;
+create policy "profiles_admin_all"
 on public.profiles
 for all
 using (
@@ -100,7 +154,8 @@ with check (
   auth.uid() is not null and public.is_admin_user()
 );
 
-create policy "Users can view their own profile"
+drop policy if exists "profiles_self_read" on public.profiles;
+create policy "profiles_self_read"
 on public.profiles
 for select
 using (
@@ -109,21 +164,16 @@ using (
   )
 );
 
-create policy "Users can create their own profile"
+drop policy if exists "profiles_self_insert" on public.profiles;
+create policy "profiles_self_insert"
 on public.profiles
 for insert
 with check (
   auth.uid() is not null and auth_user_id = auth.uid()
 );
 
-create policy "Admin can upsert profiles"
-on public.profiles
-for insert
-with check (
-  auth.uid() is not null and public.is_admin_user()
-);
-
-create policy "Users can update their own profile"
+drop policy if exists "profiles_self_update" on public.profiles;
+create policy "profiles_self_update"
 on public.profiles
 for update
 using (
@@ -137,7 +187,8 @@ with check (
   )
 );
 
-create policy "Volunteers can view general participants"
+drop policy if exists "participants_volunteers_read" on public.participants;
+create policy "participants_volunteers_read"
 on public.participants
 for select
 using (
@@ -147,7 +198,8 @@ using (
   )
 );
 
-create policy "Admins can manage participants"
+drop policy if exists "participants_admin_manage" on public.participants;
+create policy "participants_admin_manage"
 on public.participants
 for all
 using (
@@ -157,7 +209,8 @@ with check (
   auth.uid() is not null and public.is_admin_user()
 );
 
-create policy "Admins manage activities"
+drop policy if exists "activities_admin_manage" on public.activities;
+create policy "activities_admin_manage"
 on public.activities
 for all
 using (
@@ -167,7 +220,8 @@ with check (
   auth.uid() is not null and public.is_admin_user()
 );
 
-create policy "Volunteers and admins can view activities"
+drop policy if exists "activities_role_read" on public.activities;
+create policy "activities_role_read"
 on public.activities
 for select
 using (
@@ -177,7 +231,8 @@ using (
   )
 );
 
-create policy "Guests can view assigned activity only"
+drop policy if exists "activities_guest_assigned_only" on public.activities;
+create policy "activities_guest_assigned_only"
 on public.activities
 for select
 using (
@@ -191,7 +246,8 @@ using (
   )
 );
 
-create policy "Admins manage assignments"
+drop policy if exists "assignments_admin_manage" on public.activity_assignments;
+create policy "assignments_admin_manage"
 on public.activity_assignments
 for all
 using (
@@ -201,7 +257,8 @@ with check (
   auth.uid() is not null and public.is_admin_user()
 );
 
-create policy "Guests view their own assignments"
+drop policy if exists "assignments_guest_self_read" on public.activity_assignments;
+create policy "assignments_guest_self_read"
 on public.activity_assignments
 for select
 using (
@@ -214,7 +271,8 @@ using (
   )
 );
 
-create policy "Admins can read all assignments"
+drop policy if exists "assignments_admin_read" on public.activity_assignments;
+create policy "assignments_admin_read"
 on public.activity_assignments
 for select
 using (
