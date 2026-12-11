@@ -1,4 +1,5 @@
 import { BriefcaseBusiness, Settings2, Users } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 
 const statusMessages = {
@@ -182,9 +183,9 @@ export function DashboardPage() {
   const status = demoMode ? 'GOOD' : 'AVERAGE';
 
   const cards = [
-    { title: 'Configuración', description: 'Gestión general, cuentas y roles.', icon: Settings2, visible: user.role === 'admin' },
-    { title: 'Participantes', description: `${participants.length} fichas registradas.`, icon: Users, visible: true },
-    { title: 'Actividades', description: `${activities.length} actividades creadas.`, icon: BriefcaseBusiness, visible: true },
+    { title: 'Configuración', description: 'Gestión general, cuentas y roles.', icon: Settings2, visible: user.role === 'admin', href: '/config' },
+    { title: 'Participantes', description: `${participants.length} fichas registradas.`, icon: Users, visible: true, href: '/participants' },
+    { title: 'Actividades', description: `${activities.length} actividades creadas.`, icon: BriefcaseBusiness, visible: true, href: '/activities' },
   ];
 
   const statusKey = status as keyof typeof statusMessages;
@@ -199,14 +200,14 @@ export function DashboardPage() {
       </div>
 
       <div className="stats-grid stats-grid-compact">
-        {cards.filter((card) => card.visible).map(({ title, description, icon: Icon }) => (
-          <div key={title} className="stat-card">
+        {cards.filter((card) => card.visible).map(({ title, description, icon: Icon, href }) => (
+          <Link key={title} to={href} className="stat-card stat-card-link">
             <div className="card-head">
               <div className="card-icon"><Icon size={20} /></div>
               <h3>{title}</h3>
             </div>
             <p>{description}</p>
-          </div>
+          </Link>
         ))}
       </div>
 

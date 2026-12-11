@@ -38,7 +38,7 @@ export function LoginPage() {
           <label>
             <span>Correo electrónico</span>
             <div className="password-field">
-              <input type="text" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="admin" />
+              <input type="text" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Tu correo" />
             </div>
           </label>
 
@@ -49,7 +49,7 @@ export function LoginPage() {
                 type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                placeholder="admin"
+                placeholder="Tu contraseña"
               />
               <button type="button" onClick={() => setShowPassword((current) => !current)} aria-label="Mostrar u ocultar contraseña">
                 {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}

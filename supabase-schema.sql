@@ -116,14 +116,25 @@ with check (
   auth.uid() is not null and auth_user_id = auth.uid()
 );
 
+create policy "Admin can upsert profiles"
+on public.profiles
+for insert
+with check (
+  auth.uid() is not null and public.is_admin_user()
+);
+
 create policy "Users can update their own profile"
 on public.profiles
 for update
 using (
-  auth.uid() is not null and auth_user_id = auth.uid()
+  auth.uid() is not null and (
+    auth_user_id = auth.uid() or public.is_admin_user()
+  )
 )
 with check (
-  auth.uid() is not null and auth_user_id = auth.uid()
+  auth.uid() is not null and (
+    auth_user_id = auth.uid() or public.is_admin_user()
+  )
 );
 
 create policy "Volunteers can view general participants"

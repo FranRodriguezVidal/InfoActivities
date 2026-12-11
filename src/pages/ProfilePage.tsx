@@ -1,4 +1,4 @@
-import { Camera, KeyRound, Mail, ShieldCheck } from 'lucide-react';
+import { Camera, Eye, EyeOff, KeyRound, Mail, X } from 'lucide-react';
 import { type ChangeEvent, useRef, useState } from 'react';
 import { useAppContext } from '../context/AppContext';
 import { getInitials } from '../utils/format';
@@ -6,10 +6,27 @@ import { getInitials } from '../utils/format';
 const allowedImageTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
 export function ProfilePage() {
-  const { user, updateProfileAvatar } = useAppContext();
+  const { user, updateProfileAvatar, changePassword, changeEmail } = useAppContext();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [showEmailModal, setShowEmailModal] = useState(false);
+  const [isSubmittingPassword, setIsSubmittingPassword] = useState(false);
+  const [isSubmittingEmail, setIsSubmittingEmail] = useState(false);
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showAdminPassword, setShowAdminPassword] = useState(false);
+  const [showEmailAdminPassword, setShowEmailAdminPassword] = useState(false);
+  const [passwordForm, setPasswordForm] = useState({
+    currentPassword: '',
+    newPassword: '',
+    adminPassword: '',
+  });
+  const [emailForm, setEmailForm] = useState({
+    newEmail: '',
+    adminPassword: '',
+  });
 
   if (!user) return null;
 
@@ -39,6 +56,66 @@ export function ProfilePage() {
       setError('No se pudo cargar la imagen seleccionada.');
     } finally {
       event.target.value = '';
+    }
+  };
+
+  const resetPasswordForm = () => {
+    setPasswordForm({ currentPassword: '', newPassword: '', adminPassword: '' });
+    setShowCurrentPassword(false);
+    setShowNewPassword(false);
+    setShowAdminPassword(false);
+    setShowPasswordModal(false);
+  };
+
+  const resetEmailForm = () => {
+    setEmailForm({ newEmail: '', adminPassword: '' });
+    setShowEmailAdminPassword(false);
+    setShowEmailModal(false);
+  };
+
+  const handlePasswordChange = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError(null);
+    setSuccess(null);
+    setIsSubmittingPassword(true);
+
+    try {
+      await changePassword({
+        currentPassword: passwordForm.currentPassword,
+        newPassword: passwordForm.newPassword,
+        adminPassword: passwordForm.adminPassword,
+      });
+      setSuccess('La contraseña se ha actualizado correctamente.');
+      resetPasswordForm();
+    } catch (changeError) {
+      setError(changeError instanceof Error ? changeError.message : 'No se pudo cambiar la contraseña.');
+    } finally {
+      setIsSubmittingPassword(false);
+    }
+  };
+
+  const handleEmailChange = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError(null);
+    setSuccess(null);
+    setIsSubmittingEmail(true);
+
+    try {
+      const nextEmail = emailForm.newEmail.trim();
+      if (!nextEmail) {
+        throw new Error('Escribe el nuevo correo para continuar.');
+      }
+
+      await changeEmail({
+        newEmail: nextEmail,
+        adminPassword: emailForm.adminPassword,
+      });
+      setSuccess('El correo se ha actualizado correctamente.');
+      resetEmailForm();
+    } catch (changeError) {
+      setError(changeError instanceof Error ? changeError.message : 'No se pudo cambiar el correo.');
+    } finally {
+      setIsSubmittingEmail(false);
     }
   };
 
@@ -78,11 +155,151 @@ export function ProfilePage() {
               aria-label="Subir foto de perfil"
             />
           </button>
-          <button type="button" className="secondary-button"><Mail size={16} /> Cambiar correo</button>
-          <button type="button" className="secondary-button"><KeyRound size={16} /> Cambiar contraseña</button>
-          <button type="button" className="secondary-button"><ShieldCheck size={16} /> Seguridad</button>
+          <button type="button" className="secondary-button" onClick={() => setShowEmailModal(true)} aria-label="Cambiar correo con la función segura de Supabase">
+            <Mail size={16} /> Cambiar correo (prueba backend)
+          </button>
+          <button type="button" className="secondary-button" onClick={() => setShowPasswordModal(true)}>
+            <KeyRound size={16} /> Cambiar contraseña
+          </button>
         </div>
       </div>
+
+      {showEmailModal && (
+        <div className="modal-overlay" onClick={resetEmailForm}>
+          <div className="modal-card" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Cambiar correo</h3>
+              <button type="button" className="icon-button" onClick={resetEmailForm} aria-label="Cerrar modal">
+                <X size={16} />
+              </button>
+            </div>
+
+            <form className="modal-form" onSubmit={handleEmailChange}>
+              <label>
+                <span>Correo actual</span>
+                <div className="password-field compact read-only-field">
+                  <input
+                    type="text"
+                    value={user.email}
+                    readOnly
+                    aria-label="Correo actual"
+                  />
+                </div>
+              </label>
+
+              <label>
+                <span>Nuevo correo</span>
+                <div className="password-field compact email-input-field">
+                  <input
+                    type="email"
+                    value={emailForm.newEmail}
+                    onChange={(event) => setEmailForm((current) => ({ ...current, newEmail: event.target.value }))}
+                    placeholder="nuevo@correo.com"
+                    autoComplete="email"
+                  />
+                </div>
+              </label>
+
+              <label>
+                <span>Contraseña de administrador</span>
+                <div className="password-field compact">
+                  <input
+                    type={showEmailAdminPassword ? 'text' : 'password'}
+                    value={emailForm.adminPassword}
+                    onChange={(event) => setEmailForm((current) => ({ ...current, adminPassword: event.target.value }))}
+                    placeholder="Confirma con la contraseña de admin"
+                    autoComplete="off"
+                  />
+                  <button type="button" onClick={() => setShowEmailAdminPassword((value) => !value)} aria-label="Mostrar contraseña de administrador">
+                    {showEmailAdminPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </label>
+
+              <div className="modal-actions">
+                <button type="button" className="secondary-button" onClick={resetEmailForm}>
+                  Cancelar
+                </button>
+                <button type="submit" className="primary-button" disabled={isSubmittingEmail}>
+                  {isSubmittingEmail ? 'Cambiando...' : 'Confirmar cambio'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showPasswordModal && (
+        <div className="modal-overlay" onClick={resetPasswordForm}>
+          <div className="modal-card" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Cambiar contraseña</h3>
+              <button type="button" className="icon-button" onClick={resetPasswordForm} aria-label="Cerrar modal">
+                <X size={16} />
+              </button>
+            </div>
+
+            <form className="modal-form" onSubmit={handlePasswordChange}>
+              <label>
+                <span>Contraseña actual</span>
+                <div className="password-field compact">
+                  <input
+                    type={showCurrentPassword ? 'text' : 'password'}
+                    value={passwordForm.currentPassword}
+                    onChange={(event) => setPasswordForm((current) => ({ ...current, currentPassword: event.target.value }))}
+                    placeholder="Escribe tu contraseña actual"
+                    autoComplete="current-password"
+                  />
+                  <button type="button" onClick={() => setShowCurrentPassword((value) => !value)} aria-label="Mostrar contraseña actual">
+                    {showCurrentPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </label>
+
+              <label>
+                <span>Nueva contraseña</span>
+                <div className="password-field compact">
+                  <input
+                    type={showNewPassword ? 'text' : 'password'}
+                    value={passwordForm.newPassword}
+                    onChange={(event) => setPasswordForm((current) => ({ ...current, newPassword: event.target.value }))}
+                    placeholder="Mínimo 6 caracteres"
+                    autoComplete="new-password"
+                  />
+                  <button type="button" onClick={() => setShowNewPassword((value) => !value)} aria-label="Mostrar nueva contraseña">
+                    {showNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </label>
+
+              <label>
+                <span>Contraseña de administrador</span>
+                <div className="password-field compact">
+                  <input
+                    type={showAdminPassword ? 'text' : 'password'}
+                    value={passwordForm.adminPassword}
+                    onChange={(event) => setPasswordForm((current) => ({ ...current, adminPassword: event.target.value }))}
+                    placeholder="Confirma con la contraseña de admin"
+                    autoComplete="off"
+                  />
+                  <button type="button" onClick={() => setShowAdminPassword((value) => !value)} aria-label="Mostrar contraseña de administrador">
+                    {showAdminPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </label>
+
+              <div className="modal-actions">
+                <button type="button" className="secondary-button" onClick={resetPasswordForm}>
+                  Cancelar
+                </button>
+                <button type="submit" className="primary-button" disabled={isSubmittingPassword}>
+                  {isSubmittingPassword ? 'Cambiando...' : 'Confirmar cambio'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

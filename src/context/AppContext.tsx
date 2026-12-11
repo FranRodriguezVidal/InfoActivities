@@ -107,6 +107,8 @@ interface AppContextValue {
   signOut: () => void;
   updateProfileAvatar: (avatarUrl: string | File) => Promise<void>;
   uploadProfileAvatar: (file: File) => Promise<void>;
+  changePassword: (payload: { currentPassword: string; newPassword: string; adminPassword: string }) => Promise<void>;
+  changeEmail: (payload: { newEmail: string; adminPassword: string }) => Promise<void>;
   createAccount: (payload: { email: string; fullName: string; role: Role; password: string; active?: boolean }) => Promise<void>;
   createParticipant: (participant: Omit<Participant, 'id' | 'createdAt' | 'updatedAt'>) => void;
   updateParticipant: (participantId: string, changes: Partial<Participant>) => void;
@@ -145,30 +147,61 @@ async function resolveSupabaseProfile(userId: string, fallbackEmail?: string) {
     return mapProfileFromSupabase(byUserId.data);
   }
 
+  if (fallbackEmail) {
+    const normalizedEmail = fallbackEmail.trim().toLowerCase();
+
+    const byEmail = await supabase
+      .from('profiles')
+      .select('*')
+      .ilike('email', normalizedEmail)
+      .maybeSingle();
+
+    if (!byEmail.error && byEmail.data) {
+      if (byEmail.data.auth_user_id !== userId) {
+        const { error: updateError } = await supabase
+          .from('profiles')
+          .update({ auth_user_id: userId })
+          .eq('id', byEmail.data.id);
+
+        if (!updateError) {
+          return mapProfileFromSupabase({ ...byEmail.data, auth_user_id: userId });
+        }
+      }
+
+      return mapProfileFromSupabase(byEmail.data);
+    }
+  }
+
   if (!fallbackEmail) {
     return null;
   }
 
   const normalizedEmail = fallbackEmail.trim().toLowerCase();
-
-  const byEmail = await supabase
-    .from('profiles')
-    .select('*')
-    .ilike('email', normalizedEmail)
-    .maybeSingle();
-
-  if (!byEmail.error && byEmail.data) {
-    return mapProfileFromSupabase(byEmail.data);
-  }
-
   const fullName = fallbackEmail.split('@')[0] || 'Usuario';
   const guessedRole = normalizedEmail === bootstrapAdmin.email.toLowerCase() ? 'admin' : 'volunteer';
+
+  try {
+    const { data: rpcData, error: rpcError } = await supabase.rpc('ensure_profile_for_current_user', {
+      p_email: normalizedEmail,
+      p_full_name: fullName,
+      p_role: guessedRole,
+    });
+
+    if (!rpcError && rpcData) {
+      const profile = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+      if (profile) {
+        return mapProfileFromSupabase(profile);
+      }
+    }
+  } catch {
+    // Fallback below for installations without the DB helper yet.
+  }
 
   const created = await supabase
     .from('profiles')
     .insert({
       auth_user_id: userId,
-      email: fallbackEmail,
+      email: normalizedEmail,
       full_name: fullName,
       role: guessedRole,
       active: true,
@@ -279,7 +312,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
 
       if (error) {
-          if (demoModeEnabled && cleaned === bootstrapAdmin.email.toLowerCase() && passwordKey === 'admin') {
+          if (demoModeEnabled && cleaned === bootstrapAdmin.email.toLowerCase() && passwordKey === bootstrapAdmin.password) {
           const demoProfile = profiles.find((profile) => profile.role === 'admin');
           if (demoProfile) {
             setUser(demoProfile);
@@ -313,7 +346,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           (profile.email.toLowerCase() === bootstrapAdmin.email.toLowerCase() && emailKey === 'admin'),
       );
 
-      if (demoAccount && demoAccount.role === 'admin' && passwordKey === 'admin') {
+      if (demoAccount && demoAccount.role === 'admin' && passwordKey === bootstrapAdmin.password) {
         setUser(demoAccount);
         localStorage.setItem(SESSION_KEY, JSON.stringify(demoAccount));
         return;
@@ -339,7 +372,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       throw new Error('La cuenta está desactivada.');
     }
 
-    if (currentProfile.role === 'admin' && passwordKey === 'admin') {
+    if (currentProfile.role === 'admin' && passwordKey === bootstrapAdmin.password) {
       setUser(currentProfile);
       localStorage.setItem(SESSION_KEY, JSON.stringify(currentProfile));
       return;
@@ -430,6 +463,96 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     await updateProfileAvatar(publicUrl);
+  }, [user]);
+
+  const changePassword = useCallback(async ({ currentPassword, newPassword, adminPassword }: { currentPassword: string; newPassword: string; adminPassword: string; }) => {
+    if (!user || !supabase || !supabaseConfig.isConfigured) {
+      throw new Error('El cambio de contraseña solo está disponible con Supabase configurado.');
+    }
+
+    if (!currentPassword.trim() || !newPassword.trim() || !adminPassword.trim()) {
+      throw new Error('Completa la contraseña actual, la nueva y la de administrador.');
+    }
+
+    if (newPassword.trim().length < 6) {
+      throw new Error('La nueva contraseña debe tener al menos 6 caracteres.');
+    }
+
+    if (adminPassword.trim() !== bootstrapAdmin.password) {
+      throw new Error('La contraseña de administrador no es correcta.');
+    }
+
+    const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
+      email: user.email,
+      password: currentPassword.trim(),
+    });
+
+    if (signInError || !signInData.user) {
+      throw new Error('La contraseña actual no es correcta.');
+    }
+
+    const { error: updateError } = await supabase.auth.updateUser({ password: newPassword.trim() });
+    if (updateError) {
+      throw new Error(updateError.message || 'No se pudo cambiar la contraseña.');
+    }
+
+    setUser((current) => (current ? { ...current, updatedAt: current.createdAt } : current));
+  }, [user]);
+
+  const changeEmail = useCallback(async ({ newEmail, adminPassword }: { newEmail: string; adminPassword: string; }) => {
+    if (!user || !supabase || !supabaseConfig.isConfigured) {
+      throw new Error('El cambio de correo solo está disponible con Supabase configurado.');
+    }
+
+    const normalizedEmail = newEmail.trim().toLowerCase();
+    if (!normalizedEmail || !adminPassword.trim()) {
+      throw new Error('Completa el nuevo correo y la contraseña de administrador.');
+    }
+
+    if (normalizedEmail === user.email.toLowerCase()) {
+      throw new Error('Ese correo ya está activo en tu cuenta.');
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      throw new Error('Introduce un correo electrónico válido.');
+    }
+
+    try {
+      const functionName = 'request-profile-email-change';
+      const { data, error } = await supabase.functions.invoke(functionName, {
+        body: {
+          new_email: normalizedEmail,
+        },
+      });
+
+      if (error) {
+        throw error;
+      }
+
+      if (!data || data.ok !== true) {
+        throw new Error(data?.message || 'No se pudo solicitar el cambio de correo.');
+      }
+
+      setUser((current) => (current ? { ...current, email: normalizedEmail } : current));
+      return;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'No se pudo cambiar el correo.';
+      const normalizedMessage = message.toLowerCase();
+
+      if (normalizedMessage.includes('not found') || normalizedMessage.includes('function')) {
+        if (normalizedMessage.includes('non-2xx') || normalizedMessage.includes('returned a non-2xx status code') || normalizedMessage.includes('500')) {
+          throw new Error('La función respondió con un error del backend. Revisa los logs de Edge Function en Supabase y corrige los permisos o la sincronización del perfil.');
+        }
+
+        throw new Error('La función segura de Supabase no está disponible en este momento. Despliega request-profile-email-change en Supabase y vuelve a intentarlo.');
+      }
+
+      if (normalizedMessage.includes('too many requests') || normalizedMessage.includes('429')) {
+        throw new Error('Se han enviado demasiadas solicitudes de cambio de correo. Espera unos minutos e inténtalo de nuevo.');
+      }
+
+      throw new Error(message);
+    }
   }, [user]);
 
   const createAccount = useCallback(
@@ -540,6 +663,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       signOut,
       updateProfileAvatar,
       uploadProfileAvatar,
+      changePassword,
+      changeEmail,
       createAccount,
       createParticipant,
       updateParticipant,
@@ -548,7 +673,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       deleteActivity,
       assignActivityToGuest,
     }),
-    [activities, assignments, createAccount, createActivity, createParticipant, deleteActivity, loading, participants, profiles, signIn, signOut, updateActivity, updateParticipant, user, updateProfileAvatar, uploadProfileAvatar, assignActivityToGuest],
+    [activities, assignments, changeEmail, changePassword, createAccount, createActivity, createParticipant, deleteActivity, loading, participants, profiles, signIn, signOut, updateActivity, updateParticipant, user, updateProfileAvatar, uploadProfileAvatar, assignActivityToGuest],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
