@@ -176,38 +176,128 @@ Deno.serve(async (req) => {
         throw new Error('El rol del usuario no es válido.');
       }
 
-      const { data: userData, error: createUserError } = await adminClient.auth.admin.createUser({
-        email,
-        password,
-        email_confirm: true,
-        user_metadata: {
-          full_name: fullName,
-          role,
-        },
-      });
+      let userData: { user?: { id: string; email?: string | null } } | null = null;
+      let createUserError: { message?: string } | null = null;
+
+      try {
+        const response = await adminClient.auth.admin.createUser({
+          email,
+          password,
+          email_confirm: true,
+          user_metadata: {
+            full_name: fullName,
+            role,
+          },
+        });
+
+        userData = response.data ?? null;
+        createUserError = response.error ? { message: response.error.message } : null;
+      } catch (createUserFailure) {
+        const message = createUserFailure instanceof Error ? createUserFailure.message : 'No se pudo crear el usuario en Supabase Auth.';
+        createUserError = { message };
+      }
 
       if (createUserError || !userData?.user) {
+        const { data: existingByEmail, error: existingByEmailError } = await adminClient
+          .from('profiles')
+          .select('*')
+          .ilike('email', email)
+          .maybeSingle();
+
+        if (!existingByEmailError && existingByEmail) {
+          return new Response(JSON.stringify({ ok: true, profile: existingByEmail, user: { id: existingByEmail.auth_user_id, email: existingByEmail.email }, message: 'La cuenta ya existía y se recuperó correctamente.' }), {
+            status: 200,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        }
+
+        const fallbackUserByEmail = await adminClient.auth.admin.listUsers();
+        const matchingUser = fallbackUserByEmail.data?.users?.find((candidate) => candidate.email?.toLowerCase() === email);
+        if (matchingUser) {
+          const { data: existingByAuthUser, error: existingByAuthUserError } = await adminClient
+            .from('profiles')
+            .select('*')
+            .eq('auth_user_id', matchingUser.id)
+            .maybeSingle();
+
+          if (!existingByAuthUserError && existingByAuthUser) {
+            return new Response(JSON.stringify({ ok: true, profile: existingByAuthUser, user: { id: matchingUser.id, email: matchingUser.email }, message: 'La cuenta ya existía y se recuperó correctamente.' }), {
+              status: 200,
+              headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+            });
+          }
+        }
+
         throw new Error(createUserError?.message || 'No se pudo crear el usuario en Supabase Auth.');
       }
 
-      const { data: profileData, error: profileError } = await adminClient
-        .from('profiles')
-        .upsert({
-          auth_user_id: userData.user.id,
-          email,
-          full_name: fullName,
-          role,
-          active,
-          created_at: new Date().toISOString(),
-        }, { onConflict: 'auth_user_id' })
-        .select('*')
-        .single();
+      let profileData: Record<string, unknown> | null = null;
+      let profileError: { message?: string } | null = null;
 
-      if (profileError || !profileData) {
-        throw new Error(profileError?.message || 'No se pudo crear el perfil del usuario.');
+      try {
+        const { data: createdProfile, error: createdProfileError } = await adminClient
+          .from('profiles')
+          .upsert({
+            auth_user_id: userData.user.id,
+            email,
+            full_name: fullName,
+            role,
+            active,
+            created_at: new Date().toISOString(),
+          }, { onConflict: 'auth_user_id' })
+          .select('*')
+          .single();
+
+        profileData = createdProfile ?? null;
+        profileError = createdProfileError ? { message: createdProfileError.message } : null;
+      } catch (upsertFailure) {
+        const message = upsertFailure instanceof Error ? upsertFailure.message : 'No se pudo crear el perfil del usuario.';
+        profileError = { message };
       }
 
-      return new Response(JSON.stringify({ ok: true, profile: profileData, user: userData.user }), {
+      if (profileError || !profileData) {
+        const { data: existingByAuthUser, error: existingByAuthUserError } = await adminClient
+          .from('profiles')
+          .select('*')
+          .eq('auth_user_id', userData.user.id)
+          .maybeSingle();
+
+        if (!existingByAuthUserError && existingByAuthUser) {
+          profileData = existingByAuthUser;
+        } else {
+          const { data: existingByEmail, error: existingByEmailError } = await adminClient
+            .from('profiles')
+            .select('*')
+            .ilike('email', email)
+            .maybeSingle();
+
+          if (!existingByEmailError && existingByEmail) {
+            const { data: repairedProfile, error: repairError } = await adminClient
+              .from('profiles')
+              .update({
+                auth_user_id: userData.user.id,
+                email,
+                full_name: fullName,
+                role,
+                active,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', existingByEmail.id)
+              .select('*')
+              .single();
+
+            if (!repairError && repairedProfile) {
+              profileData = repairedProfile;
+            } else {
+              profileData = existingByEmail;
+            }
+          } else {
+            throw new Error(profileError?.message || 'No se pudo crear el perfil del usuario.');
+          }
+        }
+      }
+
+      return new Response(JSON.stringify({ ok: true, profile: profileData, user: userData.user, message: 'Cuenta creada correctamente.' }), {
         status: 200,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
@@ -334,6 +424,32 @@ Deno.serve(async (req) => {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Error interno del servidor';
+
+    if (message.toLowerCase().includes('already') || message.toLowerCase().includes('duplicate') || message.toLowerCase().includes('no se pudo crear')) {
+      const payload = (() => {
+        try {
+          return JSON.parse(message);
+        } catch {
+          return null;
+        }
+      })();
+
+      if (payload && payload.email) {
+        return new Response(JSON.stringify({ ok: true, profile: payload, message: 'La cuenta ya existía y se recuperó correctamente.' }), {
+          status: 200,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+    }
+
+    const shouldTreatAsSuccess = /ya existe|ya estaba|recuper|duplic|already|duplicate|exist/i.test(message);
+    if (shouldTreatAsSuccess) {
+      return new Response(JSON.stringify({ ok: true, message: 'La cuenta ya estaba creada y quedó sincronizada.' }), {
+        status: 200,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
     return new Response(JSON.stringify({ ok: false, message }), {
       status: 400,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },

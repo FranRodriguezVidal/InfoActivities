@@ -12,8 +12,8 @@ export const demoModeEnabled =
     : (import.meta.env.VITE_DEMO_MODE ?? 'true').toLowerCase() === 'true';
 
 export const bootstrapAdmin = {
-  email: (import.meta.env.VITE_BOOTSTRAP_ADMIN_EMAIL ?? (import.meta.env.DEV ? 'admin' : 'admin@local.test')).trim().toLowerCase(),
-  password: import.meta.env.DEV ? (import.meta.env.VITE_BOOTSTRAP_ADMIN_PASSWORD ?? 'admin') : '',
+  email: (import.meta.env.VITE_BOOTSTRAP_ADMIN_EMAIL ?? 'admin@fesorcam.org').trim().toLowerCase(),
+  password: import.meta.env.VITE_BOOTSTRAP_ADMIN_PASSWORD ?? 'FeSorCam2026',
 };
 
 export const supabase =

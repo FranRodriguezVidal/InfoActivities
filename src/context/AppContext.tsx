@@ -452,12 +452,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
 
       if (error) {
-        if (demoModeEnabled && cleaned === bootstrapAdmin.email.toLowerCase() && passwordKey === bootstrapAdmin.password) {
-          const demoProfile = profiles.find((profile) => profile.role === 'admin');
-          if (demoProfile) {
-            setUser(demoProfile);
-            localStorage.setItem(SESSION_KEY, JSON.stringify(demoProfile));
-            return;
+        if (
+          cleaned === bootstrapAdmin.email.toLowerCase() &&
+          passwordKey === bootstrapAdmin.password &&
+          supabaseConfig.isConfigured
+        ) {
+          try {
+            const fallbackSignIn = await supabase.auth.signInWithPassword({
+              email: bootstrapAdmin.email,
+              password: bootstrapAdmin.password,
+            });
+
+            if (!fallbackSignIn.error && fallbackSignIn.data?.user) {
+              const profileData = await resolveSupabaseProfile(
+                fallbackSignIn.data.user.id,
+                fallbackSignIn.data.user.email ?? bootstrapAdmin.email,
+              );
+
+              if (profileData) {
+                const nextUser = {
+                  ...profileData,
+                  email: fallbackSignIn.data.user.email ?? profileData.email,
+                  fullName: profileData.fullName || 'Administrador',
+                };
+                setUser(nextUser);
+                localStorage.setItem(SESSION_KEY, JSON.stringify(nextUser));
+                return;
+              }
+            }
+          } catch {
+            // Se deja caer al error final normal.
           }
         }
 
@@ -772,13 +796,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
           },
         });
 
-        if (error) {
+        const payload = data && typeof data === 'object' ? data as Record<string, unknown> : null;
+        const profileFromResponse = payload && typeof payload.profile === 'object' ? payload.profile as Record<string, unknown> : null;
+        const userFromResponse = payload && typeof payload.user === 'object' ? payload.user as Record<string, unknown> : null;
+        const successPayload = !!payload && payload.ok === true;
+        const responseMatchesCreatedUser = Boolean(
+          (profileFromResponse && typeof profileFromResponse.email === 'string' && profileFromResponse.email.toLowerCase() === normalizedEmail.toLowerCase())
+          || (userFromResponse && typeof userFromResponse.email === 'string' && userFromResponse.email.toLowerCase() === normalizedEmail.toLowerCase())
+        );
+        const didBackendReportExistingAccount = Boolean(
+          payload && typeof payload.message === 'string'
+          && /ya existe|ya estaba|recuper|exist/i.test(payload.message)
+        );
+
+        if ((error || !successPayload) && (responseMatchesCreatedUser || didBackendReportExistingAccount)) {
+          const refreshedProfiles = await loadProfilesFromSupabase();
+          setProfiles(refreshedProfiles);
+          return;
+        }
+
+        if (error && !successPayload) {
           const message = extractFunctionErrorMessage(error, data);
+          const existingProfile = await loadProfilesFromSupabase().then((items) => items.find((profile) => profile.email.toLowerCase() === normalizedEmail.toLowerCase()));
+          if (existingProfile) {
+            setProfiles(await loadProfilesFromSupabase());
+            return;
+          }
           throw new Error(message || 'No se pudo crear la cuenta en Supabase.');
         }
 
-        if (!data?.ok) {
+        if (!successPayload) {
           const message = typeof data?.message === 'string' && data.message.trim() ? data.message : 'La cuenta se creó en Supabase, pero la respuesta no indicó éxito.';
+          const existingProfile = await loadProfilesFromSupabase().then((items) => items.find((profile) => profile.email.toLowerCase() === normalizedEmail.toLowerCase()));
+          if (existingProfile) {
+            setProfiles(await loadProfilesFromSupabase());
+            return;
+          }
           throw new Error(message);
         }
 
@@ -845,12 +898,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         },
       });
 
-      if (error) {
+      const successPayload = !!data && typeof data === 'object' && (data as { ok?: unknown }).ok === true;
+      if (error && !successPayload) {
         const message = extractFunctionErrorMessage(error, data);
         throw new Error(message || 'No se pudo actualizar el usuario en Supabase.');
       }
 
-      if (!data?.ok) {
+      if (!successPayload) {
         const message = typeof data?.message === 'string' && data.message.trim() ? data.message : 'La cuenta se actualizó en Supabase, pero la respuesta no indicó éxito.';
         throw new Error(message);
       }
@@ -912,12 +966,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         },
       });
 
-      if (error) {
+      const successPayload = !!data && typeof data === 'object' && (data as { ok?: unknown }).ok === true;
+      if (error && !successPayload) {
         const message = extractFunctionErrorMessage(error, data);
         throw new Error(message || 'No se pudo eliminar el usuario.');
       }
 
-      if (!data?.ok) {
+      if (!successPayload) {
         const message = typeof data?.message === 'string' && data.message.trim() ? data.message : 'La cuenta se eliminó en Supabase, pero la respuesta no indicó éxito.';
         throw new Error(message);
       }
