@@ -178,6 +178,19 @@ function extractFunctionErrorMessage(error: unknown, data: unknown): string {
   return 'La operación no pudo completarse en Supabase.';
 }
 
+async function getSupabaseSessionAccessToken(): Promise<string> {
+  if (!supabase || !supabaseConfig.isConfigured) {
+    throw new Error('Supabase no está configurado.');
+  }
+
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError || !sessionData.session?.access_token) {
+    throw new Error('No hay sesión válida del administrador para gestionar usuarios. Inicia sesión de nuevo e inténtalo otra vez.');
+  }
+
+  return sessionData.session.access_token;
+}
+
 async function verifyAdminPassword(adminPassword: string, currentAdminEmail?: string): Promise<boolean> {
   const normalizedPassword = adminPassword.trim();
   if (!normalizedPassword) {
@@ -725,16 +738,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         throw new Error('Nombre y correo son obligatorios.');
       }
 
-      const exists = profiles.some((profile) => profile.email.toLowerCase() === normalizedEmail.toLowerCase());
+      const currentProfiles = supabase && supabaseConfig.isConfigured
+        ? await loadProfilesFromSupabase()
+        : profiles;
+
+      const exists = currentProfiles.some((profile) => profile.email.toLowerCase() === normalizedEmail.toLowerCase());
       if (exists) {
         throw new Error('Ya existe un usuario con ese correo.');
       }
 
       if (supabase && supabaseConfig.isConfigured) {
-        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-        if (sessionError || !sessionData.session?.access_token) {
-          throw new Error('No hay sesión válida del administrador para crear usuarios. Vuelve a iniciar sesión.');
-        }
+        const accessToken = await getSupabaseSessionAccessToken();
 
         if (!password.trim()) {
           throw new Error('La contraseña inicial es obligatoria para crear el usuario en Supabase.');
@@ -754,7 +768,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             active,
           },
           headers: {
-            Authorization: `Bearer ${sessionData.session.access_token}`,
+            Authorization: `Bearer ${accessToken}`,
           },
         });
 
@@ -814,10 +828,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     const targetProfile = profiles.find((profile) => profile.id === id);
     if (supabase && supabaseConfig.isConfigured && targetProfile) {
-      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError || !sessionData.session?.access_token) {
-        throw new Error('No hay sesión válida del administrador para editar usuarios.');
-      }
+      const accessToken = await getSupabaseSessionAccessToken();
 
       const { data, error } = await supabase.functions.invoke('admin-user-management', {
         body: {
@@ -830,7 +841,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           password: password && password.trim() ? password.trim() : '',
         },
         headers: {
-          Authorization: `Bearer ${sessionData.session.access_token}`,
+          Authorization: `Bearer ${accessToken}`,
         },
       });
 
@@ -889,10 +900,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     if (supabase && supabaseConfig.isConfigured) {
-      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError || !sessionData.session?.access_token) {
-        throw new Error('No hay sesión válida del administrador para eliminar usuarios.');
-      }
+      const accessToken = await getSupabaseSessionAccessToken();
 
       const { data, error } = await supabase.functions.invoke('admin-user-management', {
         body: {
@@ -900,7 +908,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           profileId: targetProfile.id,
         },
         headers: {
-          Authorization: `Bearer ${sessionData.session.access_token}`,
+          Authorization: `Bearer ${accessToken}`,
         },
       });
 

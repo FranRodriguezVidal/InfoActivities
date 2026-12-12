@@ -17,6 +17,30 @@ function normalizeRole(value: unknown): string | null {
   return allowedRoles.has(role) ? role : null;
 }
 
+function isKnownAdminEmail(value?: string): boolean {
+  const normalized = (value ?? '').trim().toLowerCase();
+  if (!normalized) return false;
+
+  const directMatches = new Set([
+    'admin',
+    'admin@local.test',
+    'admin@fesorcam.org',
+    'admin1@fesorcam.org',
+    'admin111@fesorcam.org',
+    (Deno.env.get('BOOTSTRAP_ADMIN_EMAIL') ?? '').trim().toLowerCase(),
+    (Deno.env.get('ADMIN_EMAIL') ?? '').trim().toLowerCase(),
+  ]);
+
+  if (directMatches.has(normalized)) return true;
+
+  if (normalized.endsWith('@fesorcam.org')) {
+    const localPart = normalized.split('@')[0] ?? '';
+    return /admin|administrador/i.test(localPart);
+  }
+
+  return false;
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: corsHeaders });
@@ -52,7 +76,7 @@ Deno.serve(async (req) => {
     },
   });
 
-  const jwt = authHeader.replace('Bearer ', '');
+  const jwt = authHeader.replace('Bearer ', '').trim();
   const { data: { user }, error: userError } = await adminClient.auth.getUser(jwt);
 
   if (userError || !user) {
@@ -62,29 +86,10 @@ Deno.serve(async (req) => {
     });
   }
 
-  const email = String(user.email ?? '').trim().toLowerCase();
-  const bootstrapAdminEmails = new Set([
-    (Deno.env.get('BOOTSTRAP_ADMIN_EMAIL') ?? '').trim().toLowerCase(),
-    (Deno.env.get('ADMIN_EMAIL') ?? '').trim().toLowerCase(),
-    'admin',
-    'admin1@fesorcam.org',
-    'admin111@fesorcam.org',
-    'admin@local.test',
-    'admin@fesorcam.org',
-  ].filter(Boolean));
+  const authEmail = String(user.email ?? '').trim().toLowerCase();
+  const authRole = typeof user.user_metadata?.role === 'string' ? user.user_metadata.role.trim().toLowerCase() : '';
 
-  const isAdminEmail = (value?: string) => {
-    const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
-    if (!normalized) return false;
-    if (bootstrapAdminEmails.has(normalized)) return true;
-    if (normalized.endsWith('@fesorcam.org')) {
-      const localPart = normalized.split('@')[0] ?? '';
-      return /admin/i.test(localPart) || /administrador/i.test(localPart);
-    }
-    return false;
-  };
-
-  let adminProfileData: {
+  let adminProfile: {
     id: string;
     role?: string | null;
     email?: string | null;
@@ -92,96 +97,74 @@ Deno.serve(async (req) => {
     auth_user_id?: string | null;
   } | null = null;
 
-  const { data: profileData, error: adminProfileError } = await adminClient
+  const { data: profileByUserId, error: profileByUserIdError } = await adminClient
     .from('profiles')
     .select('id, role, email, full_name, auth_user_id')
     .eq('auth_user_id', user.id)
     .maybeSingle();
 
-  if (!adminProfileError && profileData) {
-    adminProfileData = profileData;
-  }
-
-  if (!adminProfileData && email) {
-    const { data: byEmail, error: emailProfileError } = await adminClient
+  if (!profileByUserIdError && profileByUserId) {
+    adminProfile = profileByUserId;
+  } else if (authEmail) {
+    const { data: profileByEmail, error: profileByEmailError } = await adminClient
       .from('profiles')
       .select('id, role, email, full_name, auth_user_id')
-      .ilike('email', email)
+      .ilike('email', authEmail)
       .maybeSingle();
 
-    if (!emailProfileError && byEmail) {
-      adminProfileData = byEmail;
-      if (byEmail.auth_user_id !== user.id) {
-        await adminClient
-          .from('profiles')
-          .update({ auth_user_id: user.id, updated_at: new Date().toISOString() })
-          .eq('id', byEmail.id);
-      }
+    if (!profileByEmailError && profileByEmail) {
+      adminProfile = profileByEmail;
     }
   }
 
-  if (!adminProfileData && email && (isAdminEmail(email) || email.endsWith('@fesorcam.org'))) {
-    const { data: byDomainAdmin, error: byDomainError } = await adminClient
-      .from('profiles')
-      .select('id, role, email, full_name, auth_user_id')
-      .eq('role', 'admin')
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (!byDomainError && byDomainAdmin) {
-      adminProfileData = byDomainAdmin;
-      if (byDomainAdmin.auth_user_id !== user.id) {
-        await adminClient
-          .from('profiles')
-          .update({ auth_user_id: user.id, updated_at: new Date().toISOString() })
-          .eq('id', byDomainAdmin.id);
-      }
-    }
-  }
-
-  if (!adminProfileData && email && isAdminEmail(email)) {
-    const { data: insertedProfile, error: insertProfileError } = await adminClient
-      .from('profiles')
-      .insert({
-        auth_user_id: user.id,
-        email,
-        full_name: user.user_metadata?.full_name ?? email.split('@')[0] ?? 'Administrador',
-        role: 'admin',
-        active: true,
-      })
-      .select('id, role, email, full_name, auth_user_id')
-      .single();
-
-    if (!insertProfileError && insertedProfile) {
-      adminProfileData = insertedProfile;
-    }
-  }
-
-  const adminRole = (adminProfileData?.role ?? user.user_metadata?.role ?? '').toString().trim().toLowerCase();
+  const inferredAdminRole = (adminProfile?.role ?? authRole ?? '').toString().trim().toLowerCase();
   const isAuthorizedAdmin =
-    adminRole === 'admin' ||
-    isAdminEmail(email) ||
-    isAdminEmail(adminProfileData?.email ?? undefined) ||
-    (typeof user.user_metadata?.full_name === 'string' && /administrador/i.test(user.user_metadata.full_name));
+    inferredAdminRole === 'admin' ||
+    isKnownAdminEmail(authEmail) ||
+    isKnownAdminEmail(adminProfile?.email ?? undefined) ||
+    (typeof user.user_metadata?.full_name === 'string' && /administrador/i.test(String(user.user_metadata.full_name)));
 
-  if (!adminProfileData || !isAuthorizedAdmin) {
+  if (!isAuthorizedAdmin) {
     return new Response(JSON.stringify({ ok: false, message: 'No tienes permisos para gestionar usuarios.' }), {
       status: 403,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   }
 
-  const body = await req.json();
-  const action = typeof body.action === 'string' ? body.action : '';
+  if (!adminProfile && authEmail) {
+    const { data: createdFallbackProfile, error: fallbackProfileError } = await adminClient
+      .from('profiles')
+      .insert({
+        auth_user_id: user.id,
+        email: authEmail,
+        full_name: user.user_metadata?.full_name ?? authEmail.split('@')[0] ?? 'Administrador',
+        role: 'admin',
+        active: true,
+      })
+      .select('id, role, email, full_name, auth_user_id')
+      .single();
+
+    if (!fallbackProfileError && createdFallbackProfile) {
+      adminProfile = createdFallbackProfile;
+    }
+  }
+
+  let requestBody: any = {};
+  try {
+    requestBody = await req.json();
+  } catch {
+    requestBody = {};
+  }
+
+  const action = typeof requestBody.action === 'string' ? requestBody.action : '';
 
   try {
     if (action === 'create') {
-      const email = String(body.email ?? '').trim().toLowerCase();
-      const fullName = String(body.fullName ?? body.full_name ?? '').trim();
-      const password = String(body.password ?? '').trim();
-      const role = normalizeRole(body.role ?? body.userRole);
-      const active = body.active !== undefined ? Boolean(body.active) : true;
+      const email = String(requestBody.email ?? '').trim().toLowerCase();
+      const fullName = String(requestBody.fullName ?? requestBody.full_name ?? '').trim();
+      const password = String(requestBody.password ?? '').trim();
+      const role = normalizeRole(requestBody.role ?? requestBody.userRole);
+      const active = requestBody.active !== undefined ? Boolean(requestBody.active) : true;
 
       if (!email || !fullName) {
         throw new Error('Nombre y correo son obligatorios.');
@@ -231,12 +214,12 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'update') {
-      const profileId = String(body.profileId ?? body.id ?? '').trim();
-      const fullName = String(body.fullName ?? body.full_name ?? '').trim();
-      const email = String(body.email ?? '').trim().toLowerCase();
-      const role = normalizeRole(body.role ?? body.userRole);
-      const active = body.active !== undefined ? Boolean(body.active) : undefined;
-      const password = typeof body.password === 'string' ? body.password.trim() : '';
+      const profileId = String(requestBody.profileId ?? requestBody.id ?? '').trim();
+      const fullName = String(requestBody.fullName ?? requestBody.full_name ?? '').trim();
+      const email = String(requestBody.email ?? '').trim().toLowerCase();
+      const role = normalizeRole(requestBody.role ?? requestBody.userRole);
+      const active = requestBody.active !== undefined ? Boolean(requestBody.active) : undefined;
+      const password = typeof requestBody.password === 'string' ? requestBody.password.trim() : '';
 
       if (!profileId) {
         throw new Error('No se encontró el usuario a editar.');
@@ -305,7 +288,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'delete') {
-      const profileId = String(body.profileId ?? body.id ?? '').trim();
+      const profileId = String(requestBody.profileId ?? requestBody.id ?? '').trim();
       if (!profileId) {
         throw new Error('No se encontró el usuario a eliminar.');
       }
