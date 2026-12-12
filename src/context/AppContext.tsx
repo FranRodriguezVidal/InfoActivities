@@ -155,6 +155,47 @@ async function loadProfilesFromSupabase(): Promise<Profile[]> {
   return (data ?? []).map(mapProfileFromSupabase);
 }
 
+function extractFunctionErrorMessage(error: unknown, data: unknown): string {
+  if (data && typeof data === 'object' && 'message' in data && typeof (data as { message?: unknown }).message === 'string') {
+    const message = (data as { message?: string }).message?.trim();
+    if (message) {
+      return message;
+    }
+  }
+
+  if (error && typeof error === 'object') {
+    const maybeMessage = (error as { message?: unknown }).message;
+    if (typeof maybeMessage === 'string' && maybeMessage.trim()) {
+      return maybeMessage.trim();
+    }
+
+    const maybeContext = (error as { context?: unknown }).context;
+    if (typeof maybeContext === 'string' && maybeContext.trim()) {
+      return maybeContext.trim();
+    }
+  }
+
+  return 'La operación no pudo completarse en Supabase.';
+}
+
+async function verifyAdminPassword(adminPassword: string, currentAdminEmail?: string): Promise<boolean> {
+  const normalizedPassword = adminPassword.trim();
+  if (!normalizedPassword) {
+    return false;
+  }
+
+  if (supabase && supabaseConfig.isConfigured && currentAdminEmail) {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: currentAdminEmail,
+      password: normalizedPassword,
+    });
+
+    return !error && Boolean(data.user);
+  }
+
+  return bootstrapAdmin.password ? normalizedPassword === bootstrapAdmin.password : false;
+}
+
 async function resolveSupabaseProfile(userId: string, fallbackEmail?: string) {
   if (!supabase || !supabaseConfig.isConfigured) {
     return null;
@@ -618,9 +659,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     try {
       const functionName = 'request-profile-email-change';
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !sessionData.session?.access_token) {
+        throw new Error('No hay una sesión válida para cambiar el correo. Inicia sesión de nuevo y vuelve a intentarlo.');
+      }
+
       const { data, error } = await supabase.functions.invoke(functionName, {
         body: {
           new_email: normalizedEmail,
+        },
+        headers: {
+          Authorization: `Bearer ${sessionData.session.access_token}`,
         },
       });
 
@@ -682,12 +731,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
 
       if (supabase && supabaseConfig.isConfigured) {
-        const { data: existingAuthUsers, error: userCheckError } = await supabase.auth.admin.listUsers();
-        if (!userCheckError && existingAuthUsers?.users) {
-          const alreadyExists = existingAuthUsers.users.some((item) => item.email?.toLowerCase() === normalizedEmail.toLowerCase());
-          if (alreadyExists) {
-            throw new Error('Ya existe un usuario con ese correo en Supabase Auth.');
-          }
+        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError || !sessionData.session?.access_token) {
+          throw new Error('No hay sesión válida del administrador para crear usuarios. Vuelve a iniciar sesión.');
         }
 
         if (!password.trim()) {
@@ -698,54 +744,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
           throw new Error('La contraseña inicial debe tener al menos 6 caracteres.');
         }
 
-        const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
-          email: normalizedEmail,
-          password: password.trim(),
-          options: {
-            data: {
-              full_name: fullName.trim(),
-              role,
-            },
+        const { data, error } = await supabase.functions.invoke('admin-user-management', {
+          body: {
+            action: 'create',
+            email: normalizedEmail,
+            fullName: fullName.trim(),
+            password: password.trim(),
+            role,
+            active,
+          },
+          headers: {
+            Authorization: `Bearer ${sessionData.session.access_token}`,
           },
         });
 
-        if (signUpData?.user && !signUpData.session) {
-          console.info('Registro de usuario pendiente de confirmación por email. El usuario existe en Auth y se sincroniza con perfil cuando confirme el email.');
+        if (error) {
+          const message = extractFunctionErrorMessage(error, data);
+          throw new Error(message || 'No se pudo crear la cuenta en Supabase.');
         }
 
-        if (signUpError) {
-          throw new Error(signUpError.message || 'No se pudo crear la cuenta en Supabase.');
+        if (!data?.ok) {
+          const message = typeof data?.message === 'string' && data.message.trim() ? data.message : 'La cuenta se creó en Supabase, pero la respuesta no indicó éxito.';
+          throw new Error(message);
         }
 
-        const authUserId = signUpData.user?.id;
-        if (!authUserId) {
-          throw new Error('La cuenta se creó en Auth, pero no se recibió el usuario asociado.');
-        }
-
-        const { data: profileData, error: profileError } = await supabase
-          .from('profiles')
-          .upsert({
-            auth_user_id: authUserId,
-            full_name: fullName.trim(),
-            email: normalizedEmail,
-            role,
-            active,
-          }, { onConflict: 'auth_user_id' })
-          .select('*')
-          .single();
-
-        if (profileError) {
-          throw new Error(profileError.message || 'No se pudo crear el perfil del usuario en Supabase.');
-        }
-
-        if (profileData && profileData.auth_user_id) {
-          const refreshedProfiles = await loadProfilesFromSupabase();
-          setProfiles(refreshedProfiles);
-          return;
-        }
-
-        const nextProfile = mapProfileFromSupabase(profileData);
-        setProfiles((current) => [nextProfile, ...current.filter((profile) => profile.email.toLowerCase() !== normalizedEmail.toLowerCase())]);
+        const refreshedProfiles = await loadProfilesFromSupabase();
+        setProfiles(refreshedProfiles);
         return;
       }
 
@@ -777,8 +801,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       throw new Error('La contraseña de administrador es obligatoria.');
     }
 
-    if (adminPassword.trim() !== bootstrapAdmin.password) {
-      throw new Error('La contraseña de administrador no es correcta.');
+    const isAdminPasswordValid = await verifyAdminPassword(adminPassword, user.email);
+    if (!isAdminPasswordValid) {
+      throw new Error('La contraseña del administrador no es correcta.');
     }
 
     const normalizedEmail = email.trim();
@@ -789,40 +814,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     const targetProfile = profiles.find((profile) => profile.id === id);
     if (supabase && supabaseConfig.isConfigured && targetProfile) {
-      const authUserId = targetProfile.authUserId ?? targetProfile.id;
-      const payload: Record<string, unknown> = {
-        full_name: normalizedName,
-        email: normalizedEmail,
-        role,
-        active,
-      };
-
-      const { error: profileUpdateError } = await supabase
-        .from('profiles')
-        .update(payload)
-        .eq('auth_user_id', authUserId)
-        .select();
-
-      if (profileUpdateError) {
-        const fallback = await supabase
-          .from('profiles')
-          .update(payload)
-          .eq('id', targetProfile.id)
-          .select();
-
-        if (fallback.error) {
-          throw new Error(profileUpdateError.message || 'No se pudo actualizar el usuario en Supabase.');
-        }
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !sessionData.session?.access_token) {
+        throw new Error('No hay sesión válida del administrador para editar usuarios.');
       }
 
-      if (password && password.trim()) {
-        const { error: passwordError } = await supabase.auth.admin.updateUserById(authUserId, {
-          password: password.trim(),
-        });
+      const { data, error } = await supabase.functions.invoke('admin-user-management', {
+        body: {
+          action: 'update',
+          profileId: targetProfile.id,
+          fullName: normalizedName,
+          email: normalizedEmail,
+          role,
+          active,
+          password: password && password.trim() ? password.trim() : '',
+        },
+        headers: {
+          Authorization: `Bearer ${sessionData.session.access_token}`,
+        },
+      });
 
-        if (passwordError) {
-          throw new Error(passwordError.message || 'No se pudo cambiar la contraseña del usuario desde Supabase.');
-        }
+      if (error) {
+        const message = extractFunctionErrorMessage(error, data);
+        throw new Error(message || 'No se pudo actualizar el usuario en Supabase.');
+      }
+
+      if (!data?.ok) {
+        const message = typeof data?.message === 'string' && data.message.trim() ? data.message : 'La cuenta se actualizó en Supabase, pero la respuesta no indicó éxito.';
+        throw new Error(message);
       }
 
       const refreshedProfiles = await loadProfilesFromSupabase();
@@ -859,7 +878,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       throw new Error('La contraseña del administrador es obligatoria para eliminar la cuenta.');
     }
 
-    if (adminPassword.trim() !== bootstrapAdmin.password) {
+    const isAdminPasswordValid = await verifyAdminPassword(adminPassword, user.email);
+    if (!isAdminPasswordValid) {
       throw new Error('La contraseña del administrador no es correcta.');
     }
 
@@ -869,20 +889,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     if (supabase && supabaseConfig.isConfigured) {
-      const authUserId = targetProfile.authUserId ?? targetProfile.id;
-
-      const { error: profileDeleteError } = await supabase
-        .from('profiles')
-        .delete()
-        .eq('id', targetProfile.id);
-
-      if (profileDeleteError) {
-        throw new Error(profileDeleteError.message || 'No se pudo eliminar el perfil del usuario en Supabase.');
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !sessionData.session?.access_token) {
+        throw new Error('No hay sesión válida del administrador para eliminar usuarios.');
       }
 
-      const { error: authDeleteError } = await supabase.auth.admin.deleteUser(authUserId);
-      if (authDeleteError) {
-        throw new Error(authDeleteError.message || 'No se pudo eliminar la cuenta en Supabase Auth.');
+      const { data, error } = await supabase.functions.invoke('admin-user-management', {
+        body: {
+          action: 'delete',
+          profileId: targetProfile.id,
+        },
+        headers: {
+          Authorization: `Bearer ${sessionData.session.access_token}`,
+        },
+      });
+
+      if (error) {
+        const message = extractFunctionErrorMessage(error, data);
+        throw new Error(message || 'No se pudo eliminar el usuario.');
+      }
+
+      if (!data?.ok) {
+        const message = typeof data?.message === 'string' && data.message.trim() ? data.message : 'La cuenta se eliminó en Supabase, pero la respuesta no indicó éxito.';
+        throw new Error(message);
       }
 
       const refreshedProfiles = await loadProfilesFromSupabase();

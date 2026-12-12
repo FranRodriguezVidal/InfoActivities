@@ -1,5 +1,5 @@
+import { Eye, EyeOff, Pencil, Search, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Pencil, Search, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
 import type { Profile, Role } from '../types';
 
@@ -11,6 +11,8 @@ export function AccountsPage() {
   const [editForm, setEditForm] = useState({ fullName: '', email: '', password: '', role: 'volunteer' as Role, active: true, adminPassword: '' });
   const [deleteUser, setDeleteUser] = useState<Profile | null>(null);
   const [deleteAdminPassword, setDeleteAdminPassword] = useState('');
+  const [showDeletePassword, setShowDeletePassword] = useState(false);
+  const [showEditPassword, setShowEditPassword] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -208,7 +210,12 @@ export function AccountsPage() {
               </label>
               <label>
                 <span>Nueva contraseña (opcional)</span>
-                <input type="password" value={editForm.password} onChange={(event) => setEditForm({ ...editForm, password: event.target.value })} placeholder="Dejar vacío para no cambiarla" />
+                <div className="password-input-wrap">
+                  <input type={showEditPassword ? 'text' : 'password'} value={editForm.password} onChange={(event) => setEditForm({ ...editForm, password: event.target.value })} placeholder="Dejar vacío para no cambiarla" />
+                  <button type="button" className="password-toggle" onClick={() => setShowEditPassword((current) => !current)} aria-label={showEditPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}>
+                    {showEditPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
               </label>
               <label>
                 <span>Tipo de usuario</span>
@@ -224,7 +231,12 @@ export function AccountsPage() {
               </label>
               <label>
                 <span>Contraseña de administrador</span>
-                <input type="password" value={editForm.adminPassword} onChange={(event) => setEditForm({ ...editForm, adminPassword: event.target.value })} placeholder="Requerida para guardar" />
+                <div className="password-input-wrap">
+                  <input type={showEditPassword ? 'text' : 'password'} value={editForm.adminPassword} onChange={(event) => setEditForm({ ...editForm, adminPassword: event.target.value })} placeholder="Requerida para guardar" />
+                  <button type="button" className="password-toggle" onClick={() => setShowEditPassword((current) => !current)} aria-label={showEditPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}>
+                    {showEditPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
               </label>
               <div className="modal-actions">
                 <button type="button" className="secondary-button" onClick={resetEdit}>Cancelar</button>
@@ -246,7 +258,12 @@ export function AccountsPage() {
             <form className="modal-form" onSubmit={(event) => { event.preventDefault(); void handleDelete(); }}>
               <label>
                 <span>Contraseña del administrador</span>
-                <input type="password" value={deleteAdminPassword} onChange={(event) => setDeleteAdminPassword(event.target.value)} placeholder="Introduce la contraseña del administrador" />
+                <div className="password-input-wrap">
+                  <input type={showDeletePassword ? 'text' : 'password'} value={deleteAdminPassword} onChange={(event) => setDeleteAdminPassword(event.target.value)} placeholder="Introduce la contraseña del administrador" />
+                  <button type="button" className="password-toggle" onClick={() => setShowDeletePassword((current) => !current)} aria-label={showDeletePassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}>
+                    {showDeletePassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
               </label>
               <div className="modal-actions">
                 <button type="button" className="secondary-button" onClick={() => setDeleteUser(null)}>Cancelar</button>
