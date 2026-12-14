@@ -3,6 +3,20 @@ import { Plus, Search, UserRoundPlus } from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
 import { formatDate } from '../utils/format';
 
+function getAge(fechaNacimiento?: string): number | null {
+  if (!fechaNacimiento) return null;
+  const birthDate = new Date(`${fechaNacimiento}T00:00:00`);
+  if (Number.isNaN(birthDate.getTime())) return null;
+
+  const today = new Date();
+  let age = today.getFullYear() - birthDate.getFullYear();
+  const birthdayHasPassed =
+    today.getMonth() > birthDate.getMonth() ||
+    (today.getMonth() === birthDate.getMonth() && today.getDate() >= birthDate.getDate());
+  if (!birthdayHasPassed) age -= 1;
+  return age >= 0 ? age : null;
+}
+
 export function ParticipantsPage() {
   const { participants, createParticipant } = useAppContext();
   const [query, setQuery] = useState('');
@@ -56,7 +70,18 @@ export function ParticipantsPage() {
                   <strong>{participant.nombre} {participant.apellidos}</strong>
                   <small>{participant.email || 'Sin email'}</small>
                 </div>
-                <span>{formatDate(participant.fechaNacimiento)}</span>
+                <div className="participant-age-info">
+                  <span>{formatDate(participant.fechaNacimiento)}</span>
+                  {(() => {
+                    const age = getAge(participant.fechaNacimiento);
+                    if (age === null) return <span className="status-badge info">Edad no disponible</span>;
+                    return (
+                      <span className={`status-badge ${age >= 18 ? 'success' : 'warning'}`}>
+                        {age >= 18 ? 'Mayor de edad' : 'Menor de edad'} · {age} años
+                      </span>
+                    );
+                  })()}
+                </div>
               </div>
             ))}
           </div>

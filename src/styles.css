@@ -893,3 +893,7 @@ a { color: inherit; text-decoration: none; }
     padding: 12px 14px;
   }
 }
+
+
+/* Edad y mayoría de edad en el listado de participantes */
+.participant-age-info { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
