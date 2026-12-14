@@ -1,5 +1,6 @@
-import { Eye, EyeOff, Pencil, Search, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Pencil, Search, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 import type { Profile, Role } from '../types';
 
@@ -119,11 +120,14 @@ export function AccountsPage() {
 
   return (
     <div className="page-shell">
-      <div className="page-header">
+      <div className="page-header split-header">
         <div>
           <p className="eyebrow">Configuración</p>
           <h2>Gestión de cuentas</h2>
         </div>
+        <Link to="/" className="secondary-button back-link-button">
+          <ArrowLeft size={16} /> Volver al inicio
+        </Link>
       </div>
 
       <div className="content-grid two-columns">

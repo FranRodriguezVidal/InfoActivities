@@ -1,12 +1,13 @@
-import { Camera, Eye, EyeOff, KeyRound, Mail, X } from 'lucide-react';
+import { ArrowLeft, Camera, Eye, EyeOff, KeyRound, Mail, Trash2, X } from 'lucide-react';
 import { type ChangeEvent, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 import { getInitials } from '../utils/format';
 
 const allowedImageTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
 export function ProfilePage() {
-  const { user, updateProfileAvatar, changePassword, changeEmail } = useAppContext();
+  const { user, updateProfileAvatar, removeProfileAvatar, changePassword, changeEmail } = useAppContext();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -121,10 +122,13 @@ export function ProfilePage() {
 
   return (
     <div className="page-shell">
-      <div className="page-header">
+      <div className="page-header split-header">
         <div>
           <h2>Mi perfil</h2>
         </div>
+        <Link to="/" className="secondary-button back-link-button">
+          <ArrowLeft size={16} /> Volver al inicio
+        </Link>
       </div>
 
       <div className="profile-card">
@@ -146,7 +150,7 @@ export function ProfilePage() {
 
         <div className="profile-actions">
           <button type="button" className="secondary-button file-input-button" onClick={() => fileInputRef.current?.click()}>
-            <Camera size={16} /> Cambiar fotografía
+            <Camera size={16} /> {user.avatarUrl ? 'Cambiar foto de perfil' : 'Añadir foto de perfil'}
             <input
               ref={fileInputRef}
               type="file"
@@ -155,6 +159,24 @@ export function ProfilePage() {
               aria-label="Subir foto de perfil"
             />
           </button>
+          {user.avatarUrl && (
+            <button
+              type="button"
+              className="secondary-button danger-button"
+              onClick={async () => {
+                try {
+                  await removeProfileAvatar();
+                  setSuccess('Foto de perfil eliminada correctamente.');
+                  setError(null);
+                } catch {
+                  setError('No se pudo eliminar la foto de perfil.');
+                  setSuccess(null);
+                }
+              }}
+            >
+              <Trash2 size={16} /> Eliminar foto de perfil
+            </button>
+          )}
           <button type="button" className="secondary-button" onClick={() => setShowEmailModal(true)} aria-label="Cambiar correo">
             <Mail size={16} /> Cambiar correo
           </button>

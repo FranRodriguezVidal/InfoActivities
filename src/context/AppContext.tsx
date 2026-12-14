@@ -109,6 +109,7 @@ interface AppContextValue {
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => void;
   updateProfileAvatar: (avatarUrl: string | File) => Promise<void>;
+  removeProfileAvatar: () => Promise<void>;
   uploadProfileAvatar: (file: File) => Promise<void>;
   changePassword: (payload: { currentPassword: string; newPassword: string; adminPassword: string }) => Promise<void>;
   changeEmail: (payload: { newEmail: string; adminPassword: string }) => Promise<void>;
@@ -616,6 +617,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await uploadProfileAvatar(avatarUrl);
   }, [user]);
 
+  const removeProfileAvatar = useCallback(async () => {
+    if (!user) return;
+
+    const nextUser = { ...user, avatarUrl: undefined };
+    setUser(nextUser);
+    setProfiles((current) => current.map((profile) => (profile.id === user.id ? { ...profile, avatarUrl: undefined } : profile)));
+    localStorage.setItem(SESSION_KEY, JSON.stringify(nextUser));
+
+    if (supabase && supabaseConfig.isConfigured) {
+      const { data: { user: authUser } } = await supabase.auth.getUser();
+      if (!authUser) return;
+
+      const { error } = await supabase
+        .from('profiles')
+        .update({ avatar_url: null })
+        .eq('auth_user_id', authUser.id);
+
+      if (error) {
+        console.warn('No se pudo borrar el avatar en Supabase:', error.message);
+      }
+    }
+  }, [user]);
+
   const uploadProfileAvatar = useCallback(async (file: File) => {
     if (!user || !supabase || !supabaseConfig.isConfigured) {
       const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -1110,6 +1134,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       signIn,
       signOut,
       updateProfileAvatar,
+      removeProfileAvatar,
       uploadProfileAvatar,
       changePassword,
       changeEmail,
@@ -1123,7 +1148,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       deleteActivity,
       assignActivityToGuest,
     }),
-    [activities, assignments, changeEmail, changePassword, createAccount, createActivity, createParticipant, deleteActivity, deleteProfileByAdmin, loading, participants, profiles, signIn, signOut, updateActivity, updateParticipant, updateProfileByAdmin, user, updateProfileAvatar, uploadProfileAvatar, assignActivityToGuest],
+    [activities, assignments, changeEmail, changePassword, createAccount, createActivity, createParticipant, deleteActivity, deleteProfileByAdmin, loading, participants, profiles, removeProfileAvatar, signIn, signOut, updateActivity, updateParticipant, updateProfileByAdmin, user, updateProfileAvatar, uploadProfileAvatar, assignActivityToGuest],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

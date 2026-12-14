@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Plus, Search, UserRoundPlus } from 'lucide-react';
+import { ArrowLeft, Plus, Search, UserRoundPlus } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 import { formatDate } from '../utils/format';
 
@@ -51,7 +52,12 @@ export function ParticipantsPage() {
           <p className="eyebrow">Participantes</p>
           <h2>Base de datos general</h2>
         </div>
-        <button type="button" className="secondary-button"><Plus size={16} /> Crear participante</button>
+        <div className="button-group">
+          <button type="button" className="secondary-button"><Plus size={16} /> Crear participante</button>
+          <Link to="/" className="secondary-button back-link-button">
+            <ArrowLeft size={16} /> Volver al inicio
+          </Link>
+        </div>
       </div>
 
       <div className="content-grid two-columns">

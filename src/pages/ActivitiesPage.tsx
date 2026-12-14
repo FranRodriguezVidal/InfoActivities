@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { FileSpreadsheet, Plus, Trash2, UploadCloud } from 'lucide-react';
+import { ArrowLeft, FileSpreadsheet, Plus, Trash2, UploadCloud } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 import { parseCsvFile, parseXlsxFile, detectDuplicateEmails, exportCsv, exportXlsx } from '../services/importExport';
 import { formatDate } from '../utils/format';
@@ -86,6 +87,9 @@ export function ActivitiesPage() {
           <button type="button" className="secondary-button" onClick={() => handleExport('xlsx')}>
             <FileSpreadsheet size={16} /> XLSX
           </button>
+          <Link to="/" className="secondary-button back-link-button">
+            <ArrowLeft size={16} /> Volver al inicio
+          </Link>
         </div>
       </div>
 
