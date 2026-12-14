@@ -395,60 +395,131 @@ Deno.serve(async (req) => {
         throw new Error('No se encontró el usuario a eliminar.');
       }
 
-      const { data: profileRow, error: profileLookupError } = await adminClient
+      let profileRow: Record<string, any> | null = null;
+      let profileLookupError: { message?: string } | null = null;
+
+      const { data: profileById, error: profileByIdError } = await adminClient
         .from('profiles')
         .select('*')
         .eq('id', profileId)
         .maybeSingle();
 
-      if (profileLookupError) {
-        throw new Error(profileLookupError.message || 'No se pudo localizar el perfil del usuario.');
+      if (!profileByIdError && profileById) {
+        profileRow = profileById;
+      } else {
+        profileLookupError = profileByIdError;
       }
 
       if (!profileRow) {
-        return new Response(JSON.stringify({ ok: true, deleted: true, message: 'El usuario ya no existe en la base de datos.' }), {
-          status: 200,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
-      }
+        const { data: profileByAuthUserId, error: profileByAuthUserIdError } = await adminClient
+          .from('profiles')
+          .select('*')
+          .eq('auth_user_id', profileId)
+          .maybeSingle();
 
-      const authUserId = profileRow.auth_user_id;
-      if (!authUserId) {
-        const { error: profileDeleteError } = await adminClient.from('profiles').delete().eq('id', profileId);
-        if (profileDeleteError) {
-          throw new Error(profileDeleteError.message || 'No se pudo borrar el perfil del usuario.');
+        if (!profileByAuthUserIdError && profileByAuthUserId) {
+          profileRow = profileByAuthUserId;
+        } else if (profileByAuthUserIdError) {
+          profileLookupError = profileByAuthUserIdError;
         }
-
-        return new Response(JSON.stringify({ ok: true, deleted: true, message: 'Perfil eliminado sin cuenta de autenticación asociada.' }), {
-          status: 200,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
       }
 
-      if (authUserId === user.id) {
+      if (!profileRow && profileLookupError) {
+        throw new Error(profileLookupError.message || 'No se pudo localizar el perfil del usuario.');
+      }
+
+      const targetAuthUserId = profileRow?.auth_user_id ?? null;
+      const targetEmail = typeof profileRow?.email === 'string' ? String(profileRow.email).trim().toLowerCase() : null;
+
+      if (profileRow && targetAuthUserId && targetAuthUserId === user.id) {
         throw new Error('No puedes eliminar tu propia cuenta de administrador desde esta pantalla.');
       }
 
-      const { error: profileDeleteError } = await adminClient.from('profiles').delete().eq('id', profileId);
-      if (profileDeleteError) {
-        throw new Error(profileDeleteError.message || 'No se pudo borrar el perfil del usuario.');
-      }
+      let profileDeleted = false;
+      let profileDeleteErrorMessage: string | null = null;
 
-      try {
-        const { error: authDeleteError } = await adminClient.auth.admin.deleteUser(authUserId);
-        if (authDeleteError) {
-          const message = String(authDeleteError.message ?? '').toLowerCase();
+      if (!profileRow) {
+        try {
+          const { error: authDeleteError } = await adminClient.auth.admin.deleteUser(profileId);
+          if (authDeleteError) {
+            const message = String(authDeleteError.message ?? '').toLowerCase();
+            const isAlreadyGone = message.includes('not found') || message.includes('does not exist') || message.includes('already') || message.includes('deleted');
+            if (!isAlreadyGone) {
+              throw new Error(authDeleteError.message || 'No se pudo eliminar la cuenta en Auth.');
+            }
+          }
+        } catch (authDeleteFailure) {
+          const message = authDeleteFailure instanceof Error ? authDeleteFailure.message.toLowerCase() : '';
           const isAlreadyGone = message.includes('not found') || message.includes('does not exist') || message.includes('already') || message.includes('deleted');
           if (!isAlreadyGone) {
-            throw new Error(authDeleteError.message || 'No se pudo eliminar la cuenta en Auth.');
+            throw authDeleteFailure;
           }
         }
-      } catch (authDeleteFailure) {
-        const message = authDeleteFailure instanceof Error ? authDeleteFailure.message.toLowerCase() : '';
-        const isAlreadyGone = message.includes('not found') || message.includes('does not exist') || message.includes('already') || message.includes('deleted');
-        if (!isAlreadyGone) {
-          throw authDeleteFailure;
+
+        return new Response(JSON.stringify({ ok: true, deleted: true, message: 'El usuario ya no existe en la base de datos. Se limpia la cuenta huérfana.' }), {
+          status: 200,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (targetAuthUserId) {
+        try {
+          const { error: authDeleteError } = await adminClient.auth.admin.deleteUser(targetAuthUserId);
+          if (authDeleteError) {
+            const message = String(authDeleteError.message ?? '').toLowerCase();
+            const isAlreadyGone = message.includes('not found') || message.includes('does not exist') || message.includes('already') || message.includes('deleted');
+            if (!isAlreadyGone) {
+              throw new Error(authDeleteError.message || 'No se pudo eliminar la cuenta en Auth.');
+            }
+          }
+        } catch (authDeleteFailure) {
+          const message = authDeleteFailure instanceof Error ? authDeleteFailure.message.toLowerCase() : '';
+          const isAlreadyGone = message.includes('not found') || message.includes('does not exist') || message.includes('already') || message.includes('deleted');
+          if (!isAlreadyGone) {
+            throw authDeleteFailure;
+          }
         }
+      }
+
+      if (targetAuthUserId) {
+        const { error: profileDeleteError } = await adminClient.from('profiles').delete().eq('auth_user_id', targetAuthUserId);
+        if (profileDeleteError) {
+          profileDeleteErrorMessage = profileDeleteError.message || 'No se pudo borrar el perfil del usuario.';
+        } else {
+          profileDeleted = true;
+        }
+      }
+
+      if (!profileDeleted && profileRow.id) {
+        const { error: profileDeleteError } = await adminClient.from('profiles').delete().eq('id', profileRow.id);
+        if (profileDeleteError) {
+          profileDeleteErrorMessage = profileDeleteError.message || 'No se pudo borrar el perfil del usuario.';
+        } else {
+          profileDeleted = true;
+        }
+      }
+
+      if (!profileDeleted && targetEmail) {
+        const { error: profileDeleteError } = await adminClient.from('profiles').delete().ilike('email', targetEmail);
+        if (profileDeleteError) {
+          profileDeleteErrorMessage = profileDeleteError.message || 'No se pudo borrar el perfil del usuario.';
+        } else {
+          profileDeleted = true;
+        }
+      }
+
+      if (!profileDeleted && profileDeleteErrorMessage) {
+        const normalized = profileDeleteErrorMessage.toLowerCase();
+        if (
+          normalized.includes('permission denied for table')
+          || normalized.includes('permission denied for schema')
+          || normalized.includes('service_role')
+          || normalized.includes('supabase_service_role_key')
+        ) {
+          throw new Error('La Edge Function no tiene permisos reales para borrar public.profiles. Revisa la secret SUPABASE_SERVICE_ROLE_KEY y vuelve a desplegar la función.');
+        }
+
+        throw new Error(profileDeleteErrorMessage);
       }
 
       return new Response(JSON.stringify({ ok: true, deleted: true, message: 'Usuario eliminado correctamente.' }), {

@@ -1002,14 +1002,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
         data && typeof data === 'object' && typeof (data as { message?: unknown }).message === 'string'
         && /ya no existe|ya estaba|eliminado|sin cuenta de autenticaci|no existe/i.test(String((data as { message?: string }).message))
       );
+      const backendHasProfileRemovalError = Boolean(
+        data && typeof data === 'object' && typeof (data as { message?: unknown }).message === 'string'
+        && /permission denied for table|service_role|SUPABASE_SERVICE_ROLE_KEY|public.profiles/i.test(String((data as { message?: string }).message))
+      );
 
       if (error && !successPayload && !backendAlreadyDeleted) {
         const message = extractFunctionErrorMessage(error, data);
+        if (backendHasProfileRemovalError) {
+          throw new Error('La Edge Function no pudo borrar el perfil porque no tiene permisos reales sobre public.profiles. Revisa la secret SUPABASE_SERVICE_ROLE_KEY y vuelve a desplegar la función.');
+        }
         throw new Error(message || 'No se pudo eliminar el usuario.');
       }
 
       if (!successPayload && !backendAlreadyDeleted) {
         const message = typeof data?.message === 'string' && data.message.trim() ? data.message : 'La cuenta se eliminó en Supabase, pero la respuesta no indicó éxito.';
+        if (backendHasProfileRemovalError) {
+          throw new Error('La Edge Function no pudo borrar el perfil porque no tiene permisos reales sobre public.profiles. Revisa la secret SUPABASE_SERVICE_ROLE_KEY y vuelve a desplegar la función.');
+        }
         throw new Error(message);
       }
 
