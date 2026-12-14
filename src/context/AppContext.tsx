@@ -166,12 +166,20 @@ function extractFunctionErrorMessage(error: unknown, data: unknown): string {
   if (error && typeof error === 'object') {
     const maybeMessage = (error as { message?: unknown }).message;
     if (typeof maybeMessage === 'string' && maybeMessage.trim()) {
-      return maybeMessage.trim();
+      const normalized = maybeMessage.trim();
+      if (/permission denied for table|permission denied for schema|service_role|SUPABASE_SERVICE_ROLE_KEY/i.test(normalized)) {
+        return 'La Edge Function no tiene permisos reales para escribir en Supabase. En Supabase debes añadir la secret SUPABASE_SERVICE_ROLE_KEY y desplegar la función de nuevo.';
+      }
+      return normalized;
     }
 
     const maybeContext = (error as { context?: unknown }).context;
     if (typeof maybeContext === 'string' && maybeContext.trim()) {
-      return maybeContext.trim();
+      const normalized = maybeContext.trim();
+      if (/permission denied for table|permission denied for schema|service_role|SUPABASE_SERVICE_ROLE_KEY/i.test(normalized)) {
+        return 'La Edge Function no tiene permisos reales para escribir en Supabase. En Supabase debes añadir la secret SUPABASE_SERVICE_ROLE_KEY y desplegar la función de nuevo.';
+      }
+      return normalized;
     }
   }
 
@@ -898,13 +906,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
         },
       });
 
-      const successPayload = !!data && typeof data === 'object' && (data as { ok?: unknown }).ok === true;
-      if (error && !successPayload) {
+      const successPayload = !!data && typeof data === 'object' && (
+        (data as { ok?: unknown }).ok === true
+        || (data as { success?: unknown }).success === true
+        || (data as { updated?: unknown }).updated === true
+      );
+      const backendAlreadyNormalized = Boolean(
+        data && typeof data === 'object' && typeof (data as { message?: unknown }).message === 'string'
+        && /ya existe|ya estaba|recuper|sincroniz|ya no existe|ya estaba|no existe|already|duplicate|not found/i.test(String((data as { message?: string }).message))
+      );
+
+      if (error && !successPayload && !backendAlreadyNormalized) {
+        const refreshedProfiles = await loadProfilesFromSupabase();
+        const current = refreshedProfiles.find((profile) => profile.id === id || profile.email.toLowerCase() === normalizedEmail.toLowerCase());
+        if (current && current.email.toLowerCase() === normalizedEmail.toLowerCase() && current.fullName === normalizedName) {
+          setProfiles(refreshedProfiles);
+          return;
+        }
+
         const message = extractFunctionErrorMessage(error, data);
         throw new Error(message || 'No se pudo actualizar el usuario en Supabase.');
       }
 
-      if (!successPayload) {
+      if (!successPayload && !backendAlreadyNormalized) {
+        const refreshedProfiles = await loadProfilesFromSupabase();
+        const current = refreshedProfiles.find((profile) => profile.id === id || profile.email.toLowerCase() === normalizedEmail.toLowerCase());
+        if (current && current.email.toLowerCase() === normalizedEmail.toLowerCase() && current.fullName === normalizedName) {
+          setProfiles(refreshedProfiles);
+          return;
+        }
+
         const message = typeof data?.message === 'string' && data.message.trim() ? data.message : 'La cuenta se actualizó en Supabase, pero la respuesta no indicó éxito.';
         throw new Error(message);
       }

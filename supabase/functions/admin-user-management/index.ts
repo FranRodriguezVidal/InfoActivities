@@ -1,7 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const supabaseUrl = Deno.env.get('PROJECT_URL') ?? Deno.env.get('SUPABASE_URL');
-const serviceRoleKey = Deno.env.get('SERVICE_ROLE_KEY') ?? Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+const serviceRoleKey = (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? Deno.env.get('SERVICE_ROLE_KEY') ?? '').trim();
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -62,7 +62,7 @@ Deno.serve(async (req) => {
   }
 
   if (!supabaseUrl || !serviceRoleKey) {
-    return new Response(JSON.stringify({ ok: false, message: 'Falta la configuración del servicio' }), {
+    return new Response(JSON.stringify({ ok: false, message: 'Falta la clave service_role en la Edge Function. Configúrala en Supabase > Settings > Edge Functions o variables del proyecto.' }), {
       status: 500,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
@@ -78,6 +78,13 @@ Deno.serve(async (req) => {
 
   const jwt = authHeader.replace('Bearer ', '').trim();
   const { data: { user }, error: userError } = await adminClient.auth.getUser(jwt);
+
+  if (!jwt) {
+    return new Response(JSON.stringify({ ok: false, message: 'Falta el Bearer token del usuario autenticado.' }), {
+      status: 401,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
 
   if (userError || !user) {
     return new Response(JSON.stringify({ ok: false, message: 'Token inválido o expirado' }), {
@@ -297,6 +304,11 @@ Deno.serve(async (req) => {
         }
       }
 
+      const accountAlreadyExists = Boolean(profileData && profileData.email && String(profileData.email).toLowerCase() === email);
+      if (accountAlreadyExists && !profileData?.auth_user_id) {
+      profileData = { ...profileData, auth_user_id: userData.user.id };
+      }
+
       return new Response(JSON.stringify({ ok: true, profile: profileData, user: userData.user, message: 'Cuenta creada correctamente.' }), {
         status: 200,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -422,12 +434,20 @@ Deno.serve(async (req) => {
         throw new Error(profileDeleteError.message || 'No se pudo borrar el perfil del usuario.');
       }
 
-      const { error: authDeleteError } = await adminClient.auth.admin.deleteUser(authUserId);
-      if (authDeleteError) {
-        const message = String(authDeleteError.message ?? '').toLowerCase();
+      try {
+        const { error: authDeleteError } = await adminClient.auth.admin.deleteUser(authUserId);
+        if (authDeleteError) {
+          const message = String(authDeleteError.message ?? '').toLowerCase();
+          const isAlreadyGone = message.includes('not found') || message.includes('does not exist') || message.includes('already') || message.includes('deleted');
+          if (!isAlreadyGone) {
+            throw new Error(authDeleteError.message || 'No se pudo eliminar la cuenta en Auth.');
+          }
+        }
+      } catch (authDeleteFailure) {
+        const message = authDeleteFailure instanceof Error ? authDeleteFailure.message.toLowerCase() : '';
         const isAlreadyGone = message.includes('not found') || message.includes('does not exist') || message.includes('already') || message.includes('deleted');
         if (!isAlreadyGone) {
-          throw new Error(authDeleteError.message || 'No se pudo eliminar la cuenta en Auth.');
+          throw authDeleteFailure;
         }
       }
 
