@@ -391,68 +391,82 @@ Deno.serve(async (req) => {
 
     if (action === 'delete') {
       const profileId = String(requestBody.profileId ?? requestBody.id ?? '').trim();
-      if (!profileId) {
+      const emailFromBody = typeof requestBody.email === 'string' ? requestBody.email.trim().toLowerCase() : '';
+      const authUserIdFromBody = typeof requestBody.authUserId === 'string' ? requestBody.authUserId.trim() : '';
+
+      if (!profileId && !emailFromBody && !authUserIdFromBody) {
         throw new Error('No se encontró el usuario a eliminar.');
       }
+
+      const isAlreadyGoneMessage = (message: string) => /not found|does not exist|already|deleted|no existe/i.test(message);
+
+      const lookupProfileById = async (targetId: string) => adminClient.from('profiles').select('*').eq('id', targetId).maybeSingle();
+      const lookupProfileByAuthUserId = async (targetAuthUserId: string) => adminClient.from('profiles').select('*').eq('auth_user_id', targetAuthUserId).maybeSingle();
+      const lookupProfileByEmail = async (targetEmail: string) => adminClient.from('profiles').select('*').ilike('email', targetEmail).maybeSingle();
 
       let profileRow: Record<string, any> | null = null;
       let profileLookupError: { message?: string } | null = null;
 
-      const { data: profileById, error: profileByIdError } = await adminClient
-        .from('profiles')
-        .select('*')
-        .eq('id', profileId)
-        .maybeSingle();
-
-      if (!profileByIdError && profileById) {
-        profileRow = profileById;
-      } else {
-        profileLookupError = profileByIdError;
-      }
-
-      if (!profileRow) {
-        const { data: profileByAuthUserId, error: profileByAuthUserIdError } = await adminClient
-          .from('profiles')
-          .select('*')
-          .eq('auth_user_id', profileId)
-          .maybeSingle();
-
-        if (!profileByAuthUserIdError && profileByAuthUserId) {
-          profileRow = profileByAuthUserId;
-        } else if (profileByAuthUserIdError) {
-          profileLookupError = profileByAuthUserIdError;
+      if (profileId) {
+        const { data, error } = await lookupProfileById(profileId);
+        if (data) {
+          profileRow = data;
+        } else {
+          profileLookupError = error;
         }
       }
 
-      if (!profileRow && profileLookupError) {
-        throw new Error(profileLookupError.message || 'No se pudo localizar el perfil del usuario.');
+      if (!profileRow && authUserIdFromBody) {
+        const { data, error } = await lookupProfileByAuthUserId(authUserIdFromBody);
+        if (data) profileRow = data;
+        else if (error) profileLookupError = error;
       }
 
-      const targetAuthUserId = profileRow?.auth_user_id ?? null;
-      const targetEmail = typeof profileRow?.email === 'string' ? String(profileRow.email).trim().toLowerCase() : null;
+      if (!profileRow && profileId) {
+        const { data, error } = await lookupProfileByAuthUserId(profileId);
+        if (data) profileRow = data;
+        else if (error) profileLookupError = error;
+      }
+
+      if (!profileRow && emailFromBody) {
+        const { data, error } = await lookupProfileByEmail(emailFromBody);
+        if (data) profileRow = data;
+        else if (error) profileLookupError = error;
+      }
+
+      const targetAuthUserId = profileRow?.auth_user_id ?? authUserIdFromBody ?? null;
+      const targetEmail = typeof profileRow?.email === 'string'
+        ? String(profileRow.email).trim().toLowerCase()
+        : emailFromBody || null;
 
       if (profileRow && targetAuthUserId && targetAuthUserId === user.id) {
         throw new Error('No puedes eliminar tu propia cuenta de administrador desde esta pantalla.');
       }
 
-      let profileDeleted = false;
-      let profileDeleteErrorMessage: string | null = null;
+      let resolvedAuthUserId = targetAuthUserId;
+      if (!resolvedAuthUserId && targetEmail) {
+        const { data: usersData, error: usersError } = await adminClient.auth.admin.listUsers();
+        if (!usersError) {
+          const match = usersData?.users?.find((candidate) => candidate.email?.toLowerCase() === targetEmail);
+          if (match) {
+            resolvedAuthUserId = match.id;
+          }
+        }
+      }
 
       if (!profileRow) {
-        try {
-          const { error: authDeleteError } = await adminClient.auth.admin.deleteUser(profileId);
-          if (authDeleteError) {
-            const message = String(authDeleteError.message ?? '').toLowerCase();
-            const isAlreadyGone = message.includes('not found') || message.includes('does not exist') || message.includes('already') || message.includes('deleted');
-            if (!isAlreadyGone) {
+        const deleteTargetId = authUserIdFromBody || profileId || resolvedAuthUserId;
+        if (deleteTargetId) {
+          try {
+            const { error: authDeleteError } = await adminClient.auth.admin.deleteUser(deleteTargetId);
+            if (authDeleteError && !isAlreadyGoneMessage(String(authDeleteError.message ?? ''))) {
               throw new Error(authDeleteError.message || 'No se pudo eliminar la cuenta en Auth.');
             }
-          }
-        } catch (authDeleteFailure) {
-          const message = authDeleteFailure instanceof Error ? authDeleteFailure.message.toLowerCase() : '';
-          const isAlreadyGone = message.includes('not found') || message.includes('does not exist') || message.includes('already') || message.includes('deleted');
-          if (!isAlreadyGone) {
-            throw authDeleteFailure;
+          } catch (authDeleteFailure) {
+            const message = authDeleteFailure instanceof Error ? authDeleteFailure.message : '';
+            if (!isAlreadyGoneMessage(message)) {
+              throw authDeleteFailure;
+            }
           }
         }
 
@@ -462,63 +476,58 @@ Deno.serve(async (req) => {
         });
       }
 
-      if (targetAuthUserId) {
+      if (resolvedAuthUserId) {
         try {
-          const { error: authDeleteError } = await adminClient.auth.admin.deleteUser(targetAuthUserId);
-          if (authDeleteError) {
-            const message = String(authDeleteError.message ?? '').toLowerCase();
-            const isAlreadyGone = message.includes('not found') || message.includes('does not exist') || message.includes('already') || message.includes('deleted');
-            if (!isAlreadyGone) {
-              throw new Error(authDeleteError.message || 'No se pudo eliminar la cuenta en Auth.');
-            }
+          const { error: authDeleteError } = await adminClient.auth.admin.deleteUser(resolvedAuthUserId);
+          if (authDeleteError && !isAlreadyGoneMessage(String(authDeleteError.message ?? ''))) {
+            throw new Error(authDeleteError.message || 'No se pudo eliminar la cuenta en Auth.');
           }
         } catch (authDeleteFailure) {
-          const message = authDeleteFailure instanceof Error ? authDeleteFailure.message.toLowerCase() : '';
-          const isAlreadyGone = message.includes('not found') || message.includes('does not exist') || message.includes('already') || message.includes('deleted');
-          if (!isAlreadyGone) {
+          const message = authDeleteFailure instanceof Error ? authDeleteFailure.message : '';
+          if (!isAlreadyGoneMessage(message)) {
             throw authDeleteFailure;
           }
         }
       }
 
-      if (targetAuthUserId) {
-        const { error: profileDeleteError } = await adminClient.from('profiles').delete().eq('auth_user_id', targetAuthUserId);
-        if (profileDeleteError) {
-          profileDeleteErrorMessage = profileDeleteError.message || 'No se pudo borrar el perfil del usuario.';
-        } else {
-          profileDeleted = true;
-        }
-      }
+      let profileDeleted = false;
+      let profileDeleteErrorMessage: string | null = null;
 
-      if (!profileDeleted && profileRow.id) {
-        const { error: profileDeleteError } = await adminClient.from('profiles').delete().eq('id', profileRow.id);
-        if (profileDeleteError) {
-          profileDeleteErrorMessage = profileDeleteError.message || 'No se pudo borrar el perfil del usuario.';
-        } else {
-          profileDeleted = true;
-        }
-      }
+      const deleteCandidates = [
+        { column: 'auth_user_id', value: resolvedAuthUserId, mode: 'eq' as const },
+        { column: 'id', value: profileRow.id, mode: 'eq' as const },
+        { column: 'email', value: targetEmail, mode: 'ilike' as const },
+      ];
 
-      if (!profileDeleted && targetEmail) {
-        const { error: profileDeleteError } = await adminClient.from('profiles').delete().ilike('email', targetEmail);
-        if (profileDeleteError) {
-          profileDeleteErrorMessage = profileDeleteError.message || 'No se pudo borrar el perfil del usuario.';
+      for (const candidate of deleteCandidates) {
+        if (!candidate.value) continue;
+
+        let query = adminClient.from('profiles').delete();
+        if (candidate.mode === 'eq') {
+          query = query.eq(candidate.column, candidate.value);
         } else {
-          profileDeleted = true;
+          query = query.ilike(candidate.column, candidate.value);
         }
+
+        const { error } = await query;
+        if (error) {
+          const normalized = String(error.message ?? '').toLowerCase();
+          if (
+            normalized.includes('permission denied for table')
+            || normalized.includes('permission denied for schema')
+            || normalized.includes('service_role')
+            || normalized.includes('supabase_service_role_key')
+          ) {
+            throw new Error('La Edge Function no tiene permisos reales para borrar public.profiles. Revisa la secret SUPABASE_SERVICE_ROLE_KEY y vuelve a desplegar la función.');
+          }
+          profileDeleteErrorMessage = error.message || 'No se pudo borrar el perfil del usuario.';
+          break;
+        }
+
+        profileDeleted = true;
       }
 
       if (!profileDeleted && profileDeleteErrorMessage) {
-        const normalized = profileDeleteErrorMessage.toLowerCase();
-        if (
-          normalized.includes('permission denied for table')
-          || normalized.includes('permission denied for schema')
-          || normalized.includes('service_role')
-          || normalized.includes('supabase_service_role_key')
-        ) {
-          throw new Error('La Edge Function no tiene permisos reales para borrar public.profiles. Revisa la secret SUPABASE_SERVICE_ROLE_KEY y vuelve a desplegar la función.');
-        }
-
         throw new Error(profileDeleteErrorMessage);
       }
 

@@ -991,6 +991,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         body: {
           action: 'delete',
           profileId: targetProfile.id,
+          authUserId: targetProfile.authUserId,
+          email: targetProfile.email,
         },
         headers: {
           Authorization: `Bearer ${accessToken}`,
