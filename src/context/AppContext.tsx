@@ -967,12 +967,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
 
       const successPayload = !!data && typeof data === 'object' && (data as { ok?: unknown }).ok === true;
-      if (error && !successPayload) {
+      const backendAlreadyDeleted = Boolean(
+        data && typeof data === 'object' && typeof (data as { message?: unknown }).message === 'string'
+        && /ya no existe|ya estaba|eliminado|sin cuenta de autenticaci|no existe/i.test(String((data as { message?: string }).message))
+      );
+
+      if (error && !successPayload && !backendAlreadyDeleted) {
         const message = extractFunctionErrorMessage(error, data);
         throw new Error(message || 'No se pudo eliminar el usuario.');
       }
 
-      if (!successPayload) {
+      if (!successPayload && !backendAlreadyDeleted) {
         const message = typeof data?.message === 'string' && data.message.trim() ? data.message : 'La cuenta se eliminó en Supabase, pero la respuesta no indicó éxito.';
         throw new Error(message);
       }

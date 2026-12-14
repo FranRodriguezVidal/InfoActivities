@@ -389,13 +389,28 @@ Deno.serve(async (req) => {
         .eq('id', profileId)
         .maybeSingle();
 
-      if (profileLookupError || !profileRow) {
-        throw new Error(profileLookupError?.message || 'No se encontró el perfil del usuario.');
+      if (profileLookupError) {
+        throw new Error(profileLookupError.message || 'No se pudo localizar el perfil del usuario.');
+      }
+
+      if (!profileRow) {
+        return new Response(JSON.stringify({ ok: true, deleted: true, message: 'El usuario ya no existe en la base de datos.' }), {
+          status: 200,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
       }
 
       const authUserId = profileRow.auth_user_id;
       if (!authUserId) {
-        throw new Error('El usuario no tiene una cuenta de autenticación asociada.');
+        const { error: profileDeleteError } = await adminClient.from('profiles').delete().eq('id', profileId);
+        if (profileDeleteError) {
+          throw new Error(profileDeleteError.message || 'No se pudo borrar el perfil del usuario.');
+        }
+
+        return new Response(JSON.stringify({ ok: true, deleted: true, message: 'Perfil eliminado sin cuenta de autenticación asociada.' }), {
+          status: 200,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
       }
 
       if (authUserId === user.id) {
@@ -409,10 +424,14 @@ Deno.serve(async (req) => {
 
       const { error: authDeleteError } = await adminClient.auth.admin.deleteUser(authUserId);
       if (authDeleteError) {
-        throw new Error(authDeleteError.message || 'No se pudo eliminar la cuenta en Auth.');
+        const message = String(authDeleteError.message ?? '').toLowerCase();
+        const isAlreadyGone = message.includes('not found') || message.includes('does not exist') || message.includes('already') || message.includes('deleted');
+        if (!isAlreadyGone) {
+          throw new Error(authDeleteError.message || 'No se pudo eliminar la cuenta en Auth.');
+        }
       }
 
-      return new Response(JSON.stringify({ ok: true, deleted: true }), {
+      return new Response(JSON.stringify({ ok: true, deleted: true, message: 'Usuario eliminado correctamente.' }), {
         status: 200,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
