@@ -113,8 +113,8 @@ interface AppContextValue {
   uploadProfileAvatar: (file: File) => Promise<void>;
   changePassword: (payload: { currentPassword: string; newPassword: string; adminPassword: string }) => Promise<void>;
   changeEmail: (payload: { newEmail: string; adminPassword: string }) => Promise<void>;
-  createAccount: (payload: { email: string; fullName: string; lastName?: string; dni?: string; role: Role; password: string; active?: boolean }) => Promise<void>;
-  updateProfileByAdmin: (payload: { id: string; fullName: string; lastName?: string; dni?: string; email: string; role: Role; active: boolean; password?: string; adminPassword: string }) => Promise<void>;
+  createAccount: (payload: { email: string; fullName: string; lastName?: string; role: Role; password: string; active?: boolean }) => Promise<void>;
+  updateProfileByAdmin: (payload: { id: string; fullName: string; lastName?: string; email: string; role: Role; active: boolean; password?: string; adminPassword: string }) => Promise<void>;
   deleteProfileByAdmin: (payload: { profileId: string; adminPassword: string }) => Promise<void>;
   createParticipant: (participant: Omit<Participant, 'id' | 'createdAt' | 'updatedAt'>) => void;
   updateParticipant: (participantId: string, changes: Partial<Participant>) => void;
@@ -139,7 +139,6 @@ function mapProfileFromSupabase(profileData: any): Profile {
     email: profileData.email,
     fullName: fullName || `${firstName} ${resolvedLastName}`.trim(),
     lastName: resolvedLastName || undefined,
-    dni: profileData.dni ?? undefined,
     role: profileData.role,
     active: profileData.active,
     avatarUrl: profileData.avatar_url,
@@ -162,6 +161,23 @@ async function loadProfilesFromSupabase(): Promise<Profile[]> {
   }
 
   return (data ?? []).map(mapProfileFromSupabase);
+}
+
+function isSuccessfulEdgeFunctionResponse(data: unknown): boolean {
+  if (!data || typeof data !== 'object') {
+    return false;
+  }
+
+  const payload = data as Record<string, unknown>;
+
+  return Boolean(
+    payload.ok === true
+    || payload.success === true
+    || payload.updated === true
+    || payload.deleted === true
+    || payload.profile !== undefined
+    || payload.user !== undefined
+  );
 }
 
 function extractFunctionErrorMessage(error: unknown, data: unknown): string {
@@ -796,11 +812,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [user]);
 
   const createAccount = useCallback(
-    async ({ email, fullName, lastName, dni, role, password, active = true }: { email: string; fullName: string; lastName?: string; dni?: string; role: Role; password: string; active?: boolean }) => {
+    async ({ email, fullName, lastName, role, password, active = true }: { email: string; fullName: string; lastName?: string; role: Role; password: string; active?: boolean }) => {
       const normalizedEmail = email.trim();
       const normalizedName = fullName.trim();
       const normalizedLastName = (lastName ?? '').trim();
-      const normalizedDni = (dni ?? '').trim();
 
       if (!normalizedEmail || !normalizedName || !normalizedLastName) {
         throw new Error('Nombre, apellidos y correo son obligatorios.');
@@ -834,7 +849,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
             email: normalizedEmail,
             fullName: finalFullName,
             lastName: normalizedLastName,
-            dni: normalizedDni,
             password: password.trim(),
             role,
             active,
@@ -897,7 +911,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         email: normalizedEmail,
         fullName: `${normalizedName} ${normalizedLastName}`.trim(),
         lastName: normalizedLastName,
-        dni: normalizedDni || undefined,
         role,
         active,
         password: password.trim() || undefined,
@@ -909,7 +922,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [profiles],
   );
 
-  const updateProfileByAdmin = useCallback(async ({ id, fullName, lastName, dni, email, role, active, password, adminPassword }: { id: string; fullName: string; lastName?: string; dni?: string; email: string; role: Role; active: boolean; password?: string; adminPassword: string }) => {
+  const updateProfileByAdmin = useCallback(async ({ id, fullName, lastName, email, role, active, password, adminPassword }: { id: string; fullName: string; lastName?: string; email: string; role: Role; active: boolean; password?: string; adminPassword: string }) => {
     if (!user || user.role !== 'admin') {
       throw new Error('Solo el administrador puede editar usuarios.');
     }
@@ -926,8 +939,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const normalizedEmail = email.trim();
     const normalizedName = fullName.trim();
     const normalizedLastName = (lastName ?? '').trim();
-    const normalizedDni = (dni ?? '').trim();
-
     if (!normalizedEmail || !normalizedName || !normalizedLastName) {
       throw new Error('Nombre, apellidos y correo son obligatorios.');
     }
@@ -944,7 +955,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
           profileId: targetProfile.id,
           fullName: finalFullName,
           lastName: normalizedLastName,
-          dni: normalizedDni,
           email: normalizedEmail,
           role,
           active,
@@ -955,11 +965,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         },
       });
 
-      const successPayload = !!data && typeof data === 'object' && (
-        (data as { ok?: unknown }).ok === true
-        || (data as { success?: unknown }).success === true
-        || (data as { updated?: unknown }).updated === true
-      );
+      const successPayload = isSuccessfulEdgeFunctionResponse(data);
       const backendAlreadyNormalized = Boolean(
         data && typeof data === 'object' && typeof (data as { message?: unknown }).message === 'string'
         && /ya existe|ya estaba|recuper|sincroniz|ya no existe|ya estaba|no existe|already|duplicate|not found/i.test(String((data as { message?: string }).message))
@@ -968,7 +974,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (error && !successPayload && !backendAlreadyNormalized) {
         const refreshedProfiles = await loadProfilesFromSupabase();
         const current = refreshedProfiles.find((profile) => profile.id === id || profile.email.toLowerCase() === normalizedEmail.toLowerCase());
-        if (current && current.email.toLowerCase() === normalizedEmail.toLowerCase() && current.fullName === normalizedName) {
+        if (current && current.email.toLowerCase() === normalizedEmail.toLowerCase() && current.fullName === finalFullName) {
           setProfiles(refreshedProfiles);
           return;
         }
@@ -980,12 +986,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!successPayload && !backendAlreadyNormalized) {
         const refreshedProfiles = await loadProfilesFromSupabase();
         const current = refreshedProfiles.find((profile) => profile.id === id || profile.email.toLowerCase() === normalizedEmail.toLowerCase());
-        if (current && current.email.toLowerCase() === normalizedEmail.toLowerCase() && current.fullName === normalizedName) {
+        if (current && current.email.toLowerCase() === normalizedEmail.toLowerCase() && current.fullName === finalFullName) {
           setProfiles(refreshedProfiles);
           return;
         }
 
-        const message = typeof data?.message === 'string' && data.message.trim() ? data.message : 'La cuenta se actualizó en Supabase, pero la respuesta no indicó éxito.';
+        const message = typeof data === 'object' && data && 'message' in data && typeof (data as { message?: unknown }).message === 'string' && (data as { message?: string }).message?.trim()
+          ? (data as { message: string }).message
+          : 'La cuenta se actualizó en Supabase, pero la respuesta no indicó éxito.';
         throw new Error(message);
       }
 
@@ -1003,7 +1011,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ...profile,
         fullName: finalFullName,
         lastName: normalizedLastName,
-        dni: normalizedDni || undefined,
         email: normalizedEmail,
         role,
         active,
@@ -1018,7 +1025,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ...current,
         fullName: finalFullName,
         lastName: normalizedLastName,
-        dni: normalizedDni || undefined,
         email: normalizedEmail,
         role,
         active,

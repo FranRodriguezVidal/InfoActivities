@@ -6,10 +6,10 @@ import type { Profile, Role } from '../types';
 
 export function AccountsPage() {
   const { profiles, createAccount, updateProfileByAdmin, deleteProfileByAdmin } = useAppContext();
-  const [form, setForm] = useState({ fullName: '', lastName: '', dni: '', email: '', password: '', role: 'volunteer' as Role, active: true });
+  const [form, setForm] = useState({ fullName: '', lastName: '', email: '', password: '', role: 'volunteer' as Role, active: true });
   const [search, setSearch] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState({ fullName: '', lastName: '', dni: '', email: '', password: '', role: 'volunteer' as Role, active: true, adminPassword: '' });
+  const [editForm, setEditForm] = useState({ fullName: '', lastName: '', email: '', password: '', role: 'volunteer' as Role, active: true, adminPassword: '' });
   const [deleteUser, setDeleteUser] = useState<Profile | null>(null);
   const [deleteAdminPassword, setDeleteAdminPassword] = useState('');
   const [showDeletePassword, setShowDeletePassword] = useState(false);
@@ -32,7 +32,6 @@ export function AccountsPage() {
     setEditForm({
       fullName: firstName || profile.fullName,
       lastName: lastNameValue || profile.lastName || '',
-      dni: profile.dni || '',
       email: profile.email,
       password: '',
       role: profile.role,
@@ -45,7 +44,7 @@ export function AccountsPage() {
 
   const resetEdit = () => {
     setEditingId(null);
-    setEditForm({ fullName: '', lastName: '', dni: '', email: '', password: '', role: 'volunteer', active: true, adminPassword: '' });
+    setEditForm({ fullName: '', lastName: '', email: '', password: '', role: 'volunteer', active: true, adminPassword: '' });
   };
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -58,13 +57,12 @@ export function AccountsPage() {
         email: form.email,
         fullName: form.fullName,
         lastName: form.lastName,
-        dni: form.dni,
         password: form.password,
         role: form.role,
         active: form.active,
       });
       setSuccess('Cuenta creada correctamente.');
-      setForm({ fullName: '', lastName: '', dni: '', email: '', password: '', role: 'volunteer', active: true });
+      setForm({ fullName: '', lastName: '', email: '', password: '', role: 'volunteer', active: true });
     } catch (creationError) {
       setError(creationError instanceof Error ? creationError.message : 'No se pudo crear la cuenta.');
     }
@@ -87,7 +85,6 @@ export function AccountsPage() {
         id: profile.id,
         fullName: editForm.fullName.trim(),
         lastName: editForm.lastName.trim(),
-        dni: editForm.dni.trim(),
         email: editForm.email.trim(),
         role: editForm.role,
         active: editForm.active,
@@ -160,10 +157,6 @@ export function AccountsPage() {
               <input value={form.lastName} onChange={(event) => setForm({ ...form, lastName: event.target.value })} />
             </label>
             <label>
-              <span>DNI (opcional)</span>
-              <input value={form.dni} onChange={(event) => setForm({ ...form, dni: event.target.value })} />
-            </label>
-            <label>
               <span>Correo electrónico</span>
               <input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
             </label>
@@ -234,10 +227,6 @@ export function AccountsPage() {
               <label>
                 <span>Apellidos</span>
                 <input value={editForm.lastName} onChange={(event) => setEditForm({ ...editForm, lastName: event.target.value })} />
-              </label>
-              <label>
-                <span>DNI (opcional)</span>
-                <input value={editForm.dni} onChange={(event) => setEditForm({ ...editForm, dni: event.target.value })} />
               </label>
               <label>
                 <span>Correo electrónico</span>

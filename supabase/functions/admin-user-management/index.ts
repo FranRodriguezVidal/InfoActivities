@@ -170,7 +170,6 @@ Deno.serve(async (req) => {
       const email = String(requestBody.email ?? '').trim().toLowerCase();
       const fullName = String(requestBody.fullName ?? requestBody.full_name ?? '').trim();
       const lastName = String(requestBody.lastName ?? requestBody.last_name ?? '').trim();
-      const dni = String(requestBody.dni ?? '').trim();
       const password = String(requestBody.password ?? '').trim();
       const role = normalizeRole(requestBody.role ?? requestBody.userRole);
       const active = requestBody.active !== undefined ? Boolean(requestBody.active) : true;
@@ -196,7 +195,6 @@ Deno.serve(async (req) => {
           user_metadata: {
             full_name: fullName,
             last_name: lastName,
-            dni,
             role,
           },
         });
@@ -253,7 +251,6 @@ Deno.serve(async (req) => {
             email,
             full_name: fullName,
             last_name: lastName,
-            dni: dni || null,
             role,
             active,
             created_at: new Date().toISOString(),
@@ -292,7 +289,6 @@ Deno.serve(async (req) => {
                 email,
                 full_name: fullName,
                 last_name: lastName,
-                dni: dni || null,
                 role,
                 active,
                 updated_at: new Date().toISOString(),
@@ -327,7 +323,6 @@ Deno.serve(async (req) => {
       const profileId = String(requestBody.profileId ?? requestBody.id ?? '').trim();
       const fullName = String(requestBody.fullName ?? requestBody.full_name ?? '').trim();
       const lastName = String(requestBody.lastName ?? requestBody.last_name ?? '').trim();
-      const dni = String(requestBody.dni ?? '').trim();
       const email = String(requestBody.email ?? '').trim().toLowerCase();
       const role = normalizeRole(requestBody.role ?? requestBody.userRole);
       const active = requestBody.active !== undefined ? Boolean(requestBody.active) : undefined;
@@ -364,7 +359,6 @@ Deno.serve(async (req) => {
         user_metadata: {
           full_name: fullName,
           last_name: lastName,
-          dni,
           role,
         },
       };
@@ -384,7 +378,6 @@ Deno.serve(async (req) => {
           email,
           full_name: fullName,
           last_name: lastName,
-          dni: dni || null,
           role,
           active: active ?? profileRow.active,
           updated_at: new Date().toISOString(),

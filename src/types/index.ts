@@ -6,7 +6,6 @@ export interface Profile {
   email: string;
   fullName: string;
   lastName?: string;
-  dni?: string;
   role: Role;
   active: boolean;
   avatarUrl?: string;

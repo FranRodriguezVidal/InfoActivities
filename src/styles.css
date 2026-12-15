@@ -519,7 +519,9 @@ button.secondary-button.back-link-button {
   z-index: 2000;
 }
 .modal-card {
-  width: min(100%, 500px);
+  width: min(100%, 620px);
+  max-height: 90vh;
+  overflow: auto;
   background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
   border: 1px solid rgba(148, 163, 184, 0.24);
   border-radius: 24px;
@@ -562,6 +564,7 @@ button.secondary-button.back-link-button {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  width: 100%;
 }
 .modal-form label {
   display: flex;
@@ -569,6 +572,7 @@ button.secondary-button.back-link-button {
   gap: 8px;
   font-weight: 600;
   color: var(--text);
+  min-width: 0;
 }
 .modal-form label span {
   font-size: 0.9rem;
@@ -825,13 +829,22 @@ button.secondary-button.back-link-button {
     flex: 1 1 130px;
   }
   .modal-card {
-    width: min(100%, 480px);
+    width: min(100%, 540px);
+    max-height: 88vh;
     padding: 18px 14px 16px;
+  }
+  .modal-form {
+    gap: 14px;
   }
   .modal-actions {
     flex-direction: column-reverse;
   }
   .modal-actions > * {
+    width: 100%;
+  }
+  .modal-form input,
+  .modal-form select {
+    min-width: 0;
     width: 100%;
   }
   .login-page {
@@ -853,6 +866,19 @@ button.secondary-button.back-link-button {
 }
 
 @media (max-width: 430px) {
+  .modal-overlay {
+    padding: 12px;
+    align-items: flex-start;
+  }
+  .modal-card {
+    width: 100%;
+    max-height: 86vh;
+    border-radius: 18px;
+    padding: 16px 12px 14px;
+  }
+  .modal-header h3 {
+    font-size: 1.1rem;
+  }
   .topbar {
     padding: 12px 14px;
     gap: 8px 10px;
