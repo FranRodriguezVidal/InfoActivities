@@ -1,4 +1,4 @@
-import { ArrowLeft, Eye, EyeOff, Pencil, Search, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Eye, EyeOff, Pencil, Search, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
@@ -8,6 +8,7 @@ export function AccountsPage() {
   const { profiles, createAccount, updateProfileByAdmin, deleteProfileByAdmin } = useAppContext();
   const [form, setForm] = useState({ fullName: '', lastName: '', email: '', password: '', role: 'volunteer' as Role, active: true });
   const [search, setSearch] = useState('');
+  const [accountTab, setAccountTab] = useState<'all' | 'admin' | 'regular'>('all');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({ fullName: '', lastName: '', email: '', password: '', role: 'volunteer' as Role, active: true, adminPassword: '' });
   const [deleteUser, setDeleteUser] = useState<Profile | null>(null);
@@ -22,9 +23,18 @@ export function AccountsPage() {
 
   const filteredProfiles = useMemo(() => {
     const normalized = search.trim().toLowerCase();
-    if (!normalized) return profiles;
-    return profiles.filter((profile) => profile.fullName.toLowerCase().includes(normalized) || profile.email.toLowerCase().includes(normalized));
-  }, [profiles, search]);
+    let nextProfiles = profiles;
+
+    if (accountTab === 'admin') {
+      nextProfiles = nextProfiles.filter((profile) => profile.role === 'admin');
+    }
+    if (accountTab === 'regular') {
+      nextProfiles = nextProfiles.filter((profile) => profile.role !== 'admin');
+    }
+
+    if (!normalized) return nextProfiles;
+    return nextProfiles.filter((profile) => profile.fullName.toLowerCase().includes(normalized) || profile.email.toLowerCase().includes(normalized));
+  }, [accountTab, profiles, search]);
 
   const openEdit = (profile: Profile) => {
     const [firstName, ...rest] = (profile.fullName || '').split(/\s+/).filter(Boolean);
@@ -194,20 +204,41 @@ export function AccountsPage() {
             <strong>Usuarios registrados</strong>
           </div>
 
+          <div className="account-tabs" aria-label="Filtros de usuarios">
+            <button type="button" className={accountTab === 'all' ? 'account-tab active' : 'account-tab'} onClick={() => setAccountTab('all')}>
+              Todos
+            </button>
+            <button type="button" className={accountTab === 'admin' ? 'account-tab active admin-tab' : 'account-tab admin-tab'} onClick={() => setAccountTab('admin')}>
+              Administradores
+            </button>
+            <button type="button" className={accountTab === 'regular' ? 'account-tab active' : 'account-tab'} onClick={() => setAccountTab('regular')}>
+              Voluntarios
+            </button>
+          </div>
+
+          {accountTab === 'admin' && (
+            <div className="admin-warning-banner">
+              <AlertTriangle size={16} />
+              Zona sensible: edición y eliminación de administradores.
+            </div>
+          )}
+
           <div className="search-row">
             <Search size={16} color="#64748b" />
             <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar por nombre o correo" />
           </div>
 
-          <div className="list-table">
+          <div className={accountTab === 'admin' ? 'list-table admin-zone' : 'list-table'}>
             {filteredProfiles.map((profile) => (
-              <div key={profile.id} className="list-row account-row">
+              <div key={profile.id} className={profile.role === 'admin' ? 'list-row account-row admin-row' : 'list-row account-row'}>
                 <div>
                   <strong>{profile.fullName}</strong>
                   <small>{profile.email}</small>
                 </div>
                 <div className="account-actions">
-                  <span className={`status-badge ${profile.active ? 'success' : 'fail'}`}>{profile.active ? 'Activa' : 'Inactiva'}</span>
+                  <span className={`status-badge ${profile.role === 'admin' ? 'info' : profile.active ? 'success' : 'fail'}`}>
+                    {profile.role === 'admin' ? 'Admin' : profile.active ? 'Activa' : 'Inactiva'}
+                  </span>
                   <div className="button-group compact-actions">
                     <button type="button" className="tiny-button" onClick={() => openEdit(profile)}><Pencil size={14} /> Editar</button>
                     <button type="button" className="tiny-button danger" onClick={() => setDeleteUser(profile)}><Trash2 size={14} /> Eliminar</button>
