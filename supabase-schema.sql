@@ -7,7 +7,6 @@ create table if not exists public.profiles (
   id uuid primary key default gen_random_uuid(),
   auth_user_id uuid references auth.users(id) on delete cascade,
   full_name text not null,
-  last_name text,
   email text not null,
   role text not null check (role in ('admin', 'volunteer', 'guest')),
   active boolean not null default true,
@@ -15,9 +14,6 @@ create table if not exists public.profiles (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
-
-alter table public.profiles
-  add column if not exists last_name text;
 
 create table if not exists public.participants (
   id uuid primary key default gen_random_uuid(),
@@ -86,6 +82,7 @@ drop policy if exists "assignments_admin_read" on public.activity_assignments;
 
 drop function if exists public.is_admin_user() cascade;
 drop function if exists public.ensure_profile_for_current_user(text, text, text) cascade;
+drop function if exists public.ensure_profile_for_current_user(text, text, text, text) cascade;
 drop function if exists public.handle_new_user() cascade;
 
 create or replace function public.is_admin_user()
@@ -107,8 +104,7 @@ $$;
 create or replace function public.ensure_profile_for_current_user(
   p_email text,
   p_full_name text default null,
-  p_role text default 'volunteer',
-  p_last_name text default null
+  p_role text default 'volunteer'
 )
 returns public.profiles
 language plpgsql
@@ -119,7 +115,6 @@ declare
   v_profile public.profiles;
   v_email text := lower(trim(coalesce(p_email, '')));
   v_full_name text := nullif(trim(coalesce(p_full_name, '')), '');
-  v_last_name text := nullif(trim(coalesce(p_last_name, '')), '');
   v_role text := lower(trim(coalesce(p_role, 'volunteer')));
 begin
   if auth.uid() is null then
@@ -138,18 +133,16 @@ begin
     v_role := 'volunteer';
   end if;
 
-  insert into public.profiles (auth_user_id, full_name, last_name, email, role, active)
+  insert into public.profiles (auth_user_id, full_name, email, role, active)
   values (
     auth.uid(),
     v_full_name,
-    v_last_name,
     v_email,
     v_role,
     true
   )
   on conflict (auth_user_id) do update set
     full_name = excluded.full_name,
-    last_name = excluded.last_name,
     email = excluded.email,
     role = excluded.role,
     active = true,
@@ -168,20 +161,17 @@ set search_path = public
 as $$
 declare
   v_full_name text := coalesce(nullif(trim(new.raw_user_meta_data ->> 'full_name'), ''), split_part(new.email, '@', 1));
-  v_last_name text := nullif(trim(new.raw_user_meta_data ->> 'last_name'), '');
 begin
-  insert into public.profiles (auth_user_id, full_name, last_name, email, role, active)
+  insert into public.profiles (auth_user_id, full_name, email, role, active)
   values (
     new.id,
     v_full_name,
-    v_last_name,
     new.email,
     'volunteer',
     true
   )
   on conflict (auth_user_id) do update set
     full_name = coalesce(excluded.full_name, public.profiles.full_name),
-    last_name = coalesce(excluded.last_name, public.profiles.last_name),
     email = excluded.email,
     updated_at = now();
 

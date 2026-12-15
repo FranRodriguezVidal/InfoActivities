@@ -9,6 +9,7 @@ import {
 } from 'react';
 import type { Activity, ActivityAssignment, Participant, Profile, Role } from '../types';
 import { bootstrapAdmin, demoModeEnabled, supabase, supabaseConfig } from '../config/supabase';
+import { extractFunctionErrorMessage } from '../lib/functionErrors';
 
 const STORAGE_KEY = 'infoactivities-demo-data';
 const SESSION_KEY = 'infoactivities-session';
@@ -161,54 +162,6 @@ async function loadProfilesFromSupabase(): Promise<Profile[]> {
   }
 
   return (data ?? []).map(mapProfileFromSupabase);
-}
-
-function isSuccessfulEdgeFunctionResponse(data: unknown): boolean {
-  if (!data || typeof data !== 'object') {
-    return false;
-  }
-
-  const payload = data as Record<string, unknown>;
-
-  return Boolean(
-    payload.ok === true
-    || payload.success === true
-    || payload.updated === true
-    || payload.deleted === true
-    || payload.profile !== undefined
-    || payload.user !== undefined
-  );
-}
-
-function extractFunctionErrorMessage(error: unknown, data: unknown): string {
-  if (data && typeof data === 'object' && 'message' in data && typeof (data as { message?: unknown }).message === 'string') {
-    const message = (data as { message?: string }).message?.trim();
-    if (message) {
-      return message;
-    }
-  }
-
-  if (error && typeof error === 'object') {
-    const maybeMessage = (error as { message?: unknown }).message;
-    if (typeof maybeMessage === 'string' && maybeMessage.trim()) {
-      const normalized = maybeMessage.trim();
-      if (/permission denied for table|permission denied for schema|service_role|SUPABASE_SERVICE_ROLE_KEY/i.test(normalized)) {
-        return 'La Edge Function no tiene permisos reales para escribir en Supabase. En Supabase debes añadir la secret SUPABASE_SERVICE_ROLE_KEY y desplegar la función de nuevo.';
-      }
-      return normalized;
-    }
-
-    const maybeContext = (error as { context?: unknown }).context;
-    if (typeof maybeContext === 'string' && maybeContext.trim()) {
-      const normalized = maybeContext.trim();
-      if (/permission denied for table|permission denied for schema|service_role|SUPABASE_SERVICE_ROLE_KEY/i.test(normalized)) {
-        return 'La Edge Function no tiene permisos reales para escribir en Supabase. En Supabase debes añadir la secret SUPABASE_SERVICE_ROLE_KEY y desplegar la función de nuevo.';
-      }
-      return normalized;
-    }
-  }
-
-  return 'La operación no pudo completarse en Supabase.';
 }
 
 async function getSupabaseSessionAccessToken(): Promise<string> {
@@ -878,7 +831,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
 
         if (error && !successPayload) {
-          const message = extractFunctionErrorMessage(error, data);
+          const message = await extractFunctionErrorMessage(error, data);
           const existingProfile = await loadProfilesFromSupabase().then((items) => items.find((profile) => profile.email.toLowerCase() === normalizedEmail.toLowerCase()));
           if (existingProfile) {
             setProfiles(await loadProfilesFromSupabase());
@@ -965,36 +918,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         },
       });
 
-      const successPayload = isSuccessfulEdgeFunctionResponse(data);
-      const backendAlreadyNormalized = Boolean(
-        data && typeof data === 'object' && typeof (data as { message?: unknown }).message === 'string'
-        && /ya existe|ya estaba|recuper|sincroniz|ya no existe|ya estaba|no existe|already|duplicate|not found/i.test(String((data as { message?: string }).message))
-      );
-
-      if (error && !successPayload && !backendAlreadyNormalized) {
-        const refreshedProfiles = await loadProfilesFromSupabase();
-        const current = refreshedProfiles.find((profile) => profile.id === id || profile.email.toLowerCase() === normalizedEmail.toLowerCase());
-        if (current && current.email.toLowerCase() === normalizedEmail.toLowerCase() && current.fullName === finalFullName) {
-          setProfiles(refreshedProfiles);
-          return;
-        }
-
-        const message = extractFunctionErrorMessage(error, data);
-        throw new Error(message || 'No se pudo actualizar el usuario en Supabase.');
-      }
-
-      if (!successPayload && !backendAlreadyNormalized) {
-        const refreshedProfiles = await loadProfilesFromSupabase();
-        const current = refreshedProfiles.find((profile) => profile.id === id || profile.email.toLowerCase() === normalizedEmail.toLowerCase());
-        if (current && current.email.toLowerCase() === normalizedEmail.toLowerCase() && current.fullName === finalFullName) {
-          setProfiles(refreshedProfiles);
-          return;
-        }
-
-        const message = typeof data === 'object' && data && 'message' in data && typeof (data as { message?: unknown }).message === 'string' && (data as { message?: string }).message?.trim()
-          ? (data as { message: string }).message
-          : 'La cuenta se actualizó en Supabase, pero la respuesta no indicó éxito.';
-        throw new Error(message);
+      if (error || data?.ok !== true) {
+        throw new Error(await extractFunctionErrorMessage(error, data));
       }
 
       const refreshedProfiles = await loadProfilesFromSupabase();
@@ -1075,7 +1000,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       );
 
       if (error && !successPayload && !backendAlreadyDeleted) {
-        const message = extractFunctionErrorMessage(error, data);
+        const message = await extractFunctionErrorMessage(error, data);
         if (backendHasProfileRemovalError) {
           throw new Error('La Edge Function no pudo borrar el perfil porque no tiene permisos reales sobre public.profiles. Revisa la secret SUPABASE_SERVICE_ROLE_KEY y vuelve a desplegar la función.');
         }

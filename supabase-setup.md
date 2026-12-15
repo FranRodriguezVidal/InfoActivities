@@ -67,3 +67,20 @@ En Cloudflare Pages, añade estas variables de entorno:
 - `VITE_DEMO_MODE`
 
 La app se construye con `npm run build` y se publica en `dist`.
+
+### Gestión de usuarios
+
+`profiles.full_name` guarda el nombre completo, incluidos los apellidos opcionales.
+La Edge Function no requiere una columna `profiles.last_name`; `last_name` solo
+se conserva como metadato de Auth.
+
+Los cambios del frontend no actualizan automáticamente la Edge Function. Despliega
+`admin-user-management` por separado en el proyecto correspondiente:
+
+```bash
+supabase functions deploy admin-user-management --project-ref TU_PROJECT_REF --no-verify-jwt
+```
+
+La función valida el Bearer token y los permisos dentro del handler. Ante un error,
+el frontend muestra el mensaje JSON del backend y la función registra la acción
+y el mensaje, sin registrar contraseñas ni tokens.

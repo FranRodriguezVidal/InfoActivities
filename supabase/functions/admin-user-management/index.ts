@@ -250,7 +250,6 @@ Deno.serve(async (req) => {
             auth_user_id: userData.user.id,
             email,
             full_name: fullName,
-            last_name: lastName,
             role,
             active,
             created_at: new Date().toISOString(),
@@ -288,7 +287,6 @@ Deno.serve(async (req) => {
                 auth_user_id: userData.user.id,
                 email,
                 full_name: fullName,
-                last_name: lastName,
                 role,
                 active,
                 updated_at: new Date().toISOString(),
@@ -377,7 +375,6 @@ Deno.serve(async (req) => {
         .update({
           email,
           full_name: fullName,
-          ...(lastName ? { last_name: lastName } : {}),
           role,
           active: active ?? profileRow.active,
           updated_at: new Date().toISOString(),
@@ -550,31 +547,7 @@ Deno.serve(async (req) => {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Error interno del servidor';
-
-    if (message.toLowerCase().includes('already') || message.toLowerCase().includes('duplicate') || message.toLowerCase().includes('no se pudo crear')) {
-      const payload = (() => {
-        try {
-          return JSON.parse(message);
-        } catch {
-          return null;
-        }
-      })();
-
-      if (payload && payload.email) {
-        return new Response(JSON.stringify({ ok: true, profile: payload, message: 'La cuenta ya existía y se recuperó correctamente.' }), {
-          status: 200,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
-      }
-    }
-
-    const shouldTreatAsSuccess = /ya existe|ya estaba|recuper|duplic|already|duplicate|exist/i.test(message);
-    if (shouldTreatAsSuccess) {
-      return new Response(JSON.stringify({ ok: true, message: 'La cuenta ya estaba creada y quedó sincronizada.' }), {
-        status: 200,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    }
+    console.error('admin-user-management failed', { action, message });
 
     return new Response(JSON.stringify({ ok: false, message }), {
       status: 400,
