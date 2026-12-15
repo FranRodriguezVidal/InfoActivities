@@ -174,8 +174,8 @@ Deno.serve(async (req) => {
       const role = normalizeRole(requestBody.role ?? requestBody.userRole);
       const active = requestBody.active !== undefined ? Boolean(requestBody.active) : true;
 
-      if (!email || !fullName || !lastName) {
-        throw new Error('Nombre, apellidos y correo son obligatorios.');
+      if (!email || !fullName) {
+        throw new Error('Nombre y correo son obligatorios.');
       }
       if (!password || password.length < 6) {
         throw new Error('La contraseña inicial debe tener al menos 6 caracteres.');
@@ -331,8 +331,8 @@ Deno.serve(async (req) => {
       if (!profileId) {
         throw new Error('No se encontró el usuario a editar.');
       }
-      if (!email || !fullName || !lastName) {
-        throw new Error('Nombre, apellidos y correo son obligatorios.');
+      if (!email || !fullName) {
+        throw new Error('Nombre y correo son obligatorios.');
       }
       if (!role) {
         throw new Error('El rol del usuario no es válido.');
@@ -358,7 +358,7 @@ Deno.serve(async (req) => {
         email_confirm: true,
         user_metadata: {
           full_name: fullName,
-          last_name: lastName,
+          ...(lastName ? { last_name: lastName } : {}),
           role,
         },
       };
@@ -377,7 +377,7 @@ Deno.serve(async (req) => {
         .update({
           email,
           full_name: fullName,
-          last_name: lastName,
+          ...(lastName ? { last_name: lastName } : {}),
           role,
           active: active ?? profileRow.active,
           updated_at: new Date().toISOString(),

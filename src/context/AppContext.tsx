@@ -817,9 +817,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const normalizedName = fullName.trim();
       const normalizedLastName = (lastName ?? '').trim();
 
-      if (!normalizedEmail || !normalizedName || !normalizedLastName) {
-        throw new Error('Nombre, apellidos y correo son obligatorios.');
+      if (!normalizedEmail || !normalizedName) {
+        throw new Error('Nombre y correo son obligatorios.');
       }
+
+      const finalFullName = normalizedLastName ? `${normalizedName} ${normalizedLastName}`.trim() : normalizedName;
 
       const currentProfiles = supabase && supabaseConfig.isConfigured
         ? await loadProfilesFromSupabase()
@@ -840,8 +842,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (password.trim().length < 6) {
           throw new Error('La contraseña inicial debe tener al menos 6 caracteres.');
         }
-
-        const finalFullName = `${normalizedName} ${normalizedLastName}`.trim();
 
         const { data, error } = await supabase.functions.invoke('admin-user-management', {
           body: {
@@ -939,15 +939,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const normalizedEmail = email.trim();
     const normalizedName = fullName.trim();
     const normalizedLastName = (lastName ?? '').trim();
-    if (!normalizedEmail || !normalizedName || !normalizedLastName) {
-      throw new Error('Nombre, apellidos y correo son obligatorios.');
+    if (!normalizedEmail || !normalizedName) {
+      throw new Error('Nombre y correo son obligatorios.');
     }
+
+    const finalFullName = normalizedLastName ? `${normalizedName} ${normalizedLastName}`.trim() : normalizedName;
 
     const targetProfile = profiles.find((profile) => profile.id === id);
     if (supabase && supabaseConfig.isConfigured && targetProfile) {
       const accessToken = await getSupabaseSessionAccessToken();
-
-      const finalFullName = `${normalizedName} ${normalizedLastName}`.trim();
 
       const { data, error } = await supabase.functions.invoke('admin-user-management', {
         body: {
@@ -1001,8 +1001,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setProfiles(refreshedProfiles);
       return;
     }
-
-    const finalFullName = `${normalizedName} ${normalizedLastName}`.trim();
 
     setProfiles((current) => current.map((profile) => {
       if (profile.id !== id) return profile;

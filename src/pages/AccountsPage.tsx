@@ -92,8 +92,8 @@ export function AccountsPage() {
         adminPassword: editForm.adminPassword.trim(),
       };
 
-      if (!nextPayload.fullName || !nextPayload.lastName || !nextPayload.email) {
-        throw new Error('Nombre, apellidos y correo son obligatorios.');
+      if (!nextPayload.fullName || !nextPayload.email) {
+        throw new Error('Nombre y correo son obligatorios.');
       }
 
       if (!nextPayload.adminPassword) {
