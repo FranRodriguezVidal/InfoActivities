@@ -351,9 +351,11 @@ Deno.serve(async (req) => {
       const previousEmail = String(profileRow.email ?? '').trim().toLowerCase();
       const previousFullName = String(profileRow.full_name ?? '').trim();
       const previousRole = String(profileRow.role ?? '').trim().toLowerCase();
+      const previousActive = Boolean(profileRow.active ?? true);
       const emailChanged = previousEmail !== email;
       const fullNameChanged = previousFullName !== fullName;
       const roleChanged = previousRole !== role;
+      const activeChanged = active !== undefined && previousActive !== active;
 
       if (emailChanged) {
         const { data: duplicateEmailProfile, error: duplicateEmailError } = await adminClient
@@ -367,9 +369,10 @@ Deno.serve(async (req) => {
         }
       }
 
-      const needsAuthSync = fullNameChanged || roleChanged || emailChanged || Boolean(password);
+      const hasProfileChanges = emailChanged || fullNameChanged || roleChanged || activeChanged;
+      const hasAuthChanges = Boolean(password) || emailChanged || fullNameChanged || roleChanged;
 
-      if (authUserId && needsAuthSync) {
+      if (authUserId && hasAuthChanges) {
         const authUpdates: { email?: string; password?: string; email_confirm?: boolean; user_metadata?: Record<string, unknown> } = {
           email_confirm: true,
           user_metadata: {
@@ -402,6 +405,13 @@ Deno.serve(async (req) => {
         }
       }
 
+      if (!hasProfileChanges) {
+        return new Response(JSON.stringify({ ok: true, profile: profileRow }), {
+          status: 200,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+
       const { data: updatedProfile, error: profileUpdateError } = await adminClient
         .from('profiles')
         .update({
@@ -417,7 +427,7 @@ Deno.serve(async (req) => {
 
       if (profileUpdateError || !updatedProfile) {
         const message = String(profileUpdateError?.message ?? '').toLowerCase();
-        if (message.includes('permission denied for table') || message.includes('permission denied for schema') || message.includes('service_role') || message.includes('supabase_service_role_key')) {
+        if (message.includes('permission denied for table') || message.includes('permission denied for schema') || /service_role|supabase_service_role_key/i.test(message)) {
           throw new Error('La Edge Function no tiene permisos reales sobre public.profiles. Revisa la secret SUPABASE_SERVICE_ROLE_KEY y vuelve a desplegar la función.');
         }
         throw new Error(profileUpdateError?.message || 'No se pudo actualizar el perfil del usuario.');
