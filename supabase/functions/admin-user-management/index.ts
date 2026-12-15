@@ -348,22 +348,58 @@ Deno.serve(async (req) => {
         throw new Error('El usuario no tiene una cuenta de autenticación asociada.');
       }
 
-      const authUpdates: { email?: string; password?: string; email_confirm?: boolean; user_metadata?: Record<string, unknown> } = {
-        email,
-        email_confirm: true,
-        user_metadata: {
-          full_name: fullName,
-          role,
-        },
-      };
+      const previousEmail = String(profileRow.email ?? '').trim().toLowerCase();
+      const previousFullName = String(profileRow.full_name ?? '').trim();
+      const previousRole = String(profileRow.role ?? '').trim().toLowerCase();
+      const emailChanged = previousEmail !== email;
+      const fullNameChanged = previousFullName !== fullName;
+      const roleChanged = previousRole !== role;
 
-      if (password) {
-        authUpdates.password = password;
+      if (emailChanged) {
+        const { data: duplicateEmailProfile, error: duplicateEmailError } = await adminClient
+          .from('profiles')
+          .select('id, email')
+          .ilike('email', email)
+          .maybeSingle();
+
+        if (!duplicateEmailError && duplicateEmailProfile && duplicateEmailProfile.id !== profileId) {
+          throw new Error('Ya existe otro usuario con ese correo electrónico.');
+        }
       }
 
-      const { error: authUpdateError } = await adminClient.auth.admin.updateUserById(authUserId, authUpdates);
-      if (authUpdateError) {
-        throw new Error(authUpdateError.message || 'No se pudo actualizar la cuenta en Auth.');
+      const needsAuthSync = fullNameChanged || roleChanged || emailChanged || Boolean(password);
+
+      if (authUserId && needsAuthSync) {
+        const authUpdates: { email?: string; password?: string; email_confirm?: boolean; user_metadata?: Record<string, unknown> } = {
+          email_confirm: true,
+          user_metadata: {
+            full_name: fullName,
+            role,
+          },
+        };
+
+        if (emailChanged) {
+          authUpdates.email = email;
+        }
+
+        if (password) {
+          authUpdates.password = password;
+        }
+
+        const { error: authUpdateError } = await adminClient.auth.admin.updateUserById(authUserId, authUpdates);
+        if (authUpdateError) {
+          const message = String(authUpdateError.message ?? '').toLowerCase();
+          const isMissingAuthUser = message.includes('not found') || message.includes('does not exist') || message.includes('user not found');
+          const isDuplicateEmail = message.includes('already') || message.includes('exists') || message.includes('email');
+
+          if (isMissingAuthUser) {
+            console.warn('admin-user-management: auth user missing while updating profile', { profileId, authUserId, message: authUpdateError.message });
+          } else if (isDuplicateEmail) {
+            throw new Error('Ese correo electrónico ya está en uso por otro usuario.');
+          } else {
+            console.warn('admin-user-management: auth sync failed but profile update will continue', { profileId, authUserId, message: authUpdateError.message });
+          }
+        }
       }
 
       const { data: updatedProfile, error: profileUpdateError } = await adminClient
@@ -380,6 +416,10 @@ Deno.serve(async (req) => {
         .single();
 
       if (profileUpdateError || !updatedProfile) {
+        const message = String(profileUpdateError?.message ?? '').toLowerCase();
+        if (message.includes('permission denied for table') || message.includes('permission denied for schema') || message.includes('service_role') || message.includes('supabase_service_role_key')) {
+          throw new Error('La Edge Function no tiene permisos reales sobre public.profiles. Revisa la secret SUPABASE_SERVICE_ROLE_KEY y vuelve a desplegar la función.');
+        }
         throw new Error(profileUpdateError?.message || 'No se pudo actualizar el perfil del usuario.');
       }
 
