@@ -12,8 +12,10 @@ export function AccountsPage() {
   const [editForm, setEditForm] = useState({ fullName: '', lastName: '', email: '', password: '', role: 'volunteer' as Role, active: true, adminPassword: '' });
   const [deleteUser, setDeleteUser] = useState<Profile | null>(null);
   const [deleteAdminPassword, setDeleteAdminPassword] = useState('');
+  const [showCreatePassword, setShowCreatePassword] = useState(false);
   const [showDeletePassword, setShowDeletePassword] = useState(false);
   const [showEditPassword, setShowEditPassword] = useState(false);
+  const [showEditAdminPassword, setShowEditAdminPassword] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -162,7 +164,12 @@ export function AccountsPage() {
             </label>
             <label>
               <span>Contraseña inicial</span>
-              <input type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />
+              <div className="password-input-wrap">
+                <input type={showCreatePassword ? 'text' : 'password'} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />
+                <button type="button" className="password-toggle" onClick={() => setShowCreatePassword((current) => !current)} aria-label={showCreatePassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}>
+                  {showCreatePassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
             </label>
             <label>
               <span>Tipo de usuario</span>
@@ -256,9 +263,9 @@ export function AccountsPage() {
               <label>
                 <span>Contraseña de administrador</span>
                 <div className="password-input-wrap">
-                  <input type={showEditPassword ? 'text' : 'password'} value={editForm.adminPassword} onChange={(event) => setEditForm({ ...editForm, adminPassword: event.target.value })} placeholder="Requerida para guardar" />
-                  <button type="button" className="password-toggle" onClick={() => setShowEditPassword((current) => !current)} aria-label={showEditPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}>
-                    {showEditPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  <input type={showEditAdminPassword ? 'text' : 'password'} value={editForm.adminPassword} onChange={(event) => setEditForm({ ...editForm, adminPassword: event.target.value })} placeholder="Requerida para guardar" />
+                  <button type="button" className="password-toggle" onClick={() => setShowEditAdminPassword((current) => !current)} aria-label={showEditAdminPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}>
+                    {showEditAdminPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
               </label>
