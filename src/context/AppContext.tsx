@@ -113,8 +113,8 @@ interface AppContextValue {
   uploadProfileAvatar: (file: File) => Promise<void>;
   changePassword: (payload: { currentPassword: string; newPassword: string; adminPassword: string }) => Promise<void>;
   changeEmail: (payload: { newEmail: string; adminPassword: string }) => Promise<void>;
-  createAccount: (payload: { email: string; fullName: string; role: Role; password: string; active?: boolean }) => Promise<void>;
-  updateProfileByAdmin: (payload: { id: string; fullName: string; email: string; role: Role; active: boolean; password?: string; adminPassword: string }) => Promise<void>;
+  createAccount: (payload: { email: string; fullName: string; lastName?: string; dni?: string; role: Role; password: string; active?: boolean }) => Promise<void>;
+  updateProfileByAdmin: (payload: { id: string; fullName: string; lastName?: string; dni?: string; email: string; role: Role; active: boolean; password?: string; adminPassword: string }) => Promise<void>;
   deleteProfileByAdmin: (payload: { profileId: string; adminPassword: string }) => Promise<void>;
   createParticipant: (participant: Omit<Participant, 'id' | 'createdAt' | 'updatedAt'>) => void;
   updateParticipant: (participantId: string, changes: Partial<Participant>) => void;
@@ -127,11 +127,19 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | undefined>(undefined);
 
 function mapProfileFromSupabase(profileData: any): Profile {
+  const fullName = String(profileData.full_name ?? '').trim();
+  const lastNameValue = String(profileData.last_name ?? profileData.apellidos ?? '').trim();
+  const fullNameParts = fullName.split(/\s+/).filter(Boolean);
+  const firstName = fullNameParts[0] ?? '';
+  const resolvedLastName = lastNameValue || fullNameParts.slice(1).join(' ');
+
   return {
     id: profileData.id,
     authUserId: profileData.auth_user_id ?? undefined,
     email: profileData.email,
-    fullName: profileData.full_name,
+    fullName: fullName || `${firstName} ${resolvedLastName}`.trim(),
+    lastName: resolvedLastName || undefined,
+    dni: profileData.dni ?? undefined,
     role: profileData.role,
     active: profileData.active,
     avatarUrl: profileData.avatar_url,
@@ -788,10 +796,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [user]);
 
   const createAccount = useCallback(
-    async ({ email, fullName, role, password, active = true }: { email: string; fullName: string; role: Role; password: string; active?: boolean }) => {
+    async ({ email, fullName, lastName, dni, role, password, active = true }: { email: string; fullName: string; lastName?: string; dni?: string; role: Role; password: string; active?: boolean }) => {
       const normalizedEmail = email.trim();
-      if (!normalizedEmail || !fullName.trim()) {
-        throw new Error('Nombre y correo son obligatorios.');
+      const normalizedName = fullName.trim();
+      const normalizedLastName = (lastName ?? '').trim();
+      const normalizedDni = (dni ?? '').trim();
+
+      if (!normalizedEmail || !normalizedName || !normalizedLastName) {
+        throw new Error('Nombre, apellidos y correo son obligatorios.');
       }
 
       const currentProfiles = supabase && supabaseConfig.isConfigured
@@ -814,11 +826,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
           throw new Error('La contraseña inicial debe tener al menos 6 caracteres.');
         }
 
+        const finalFullName = `${normalizedName} ${normalizedLastName}`.trim();
+
         const { data, error } = await supabase.functions.invoke('admin-user-management', {
           body: {
             action: 'create',
             email: normalizedEmail,
-            fullName: fullName.trim(),
+            fullName: finalFullName,
+            lastName: normalizedLastName,
+            dni: normalizedDni,
             password: password.trim(),
             role,
             active,
@@ -879,7 +895,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const newProfile: Profile = {
         id: `profile-${Date.now()}`,
         email: normalizedEmail,
-        fullName: fullName.trim(),
+        fullName: `${normalizedName} ${normalizedLastName}`.trim(),
+        lastName: normalizedLastName,
+        dni: normalizedDni || undefined,
         role,
         active,
         password: password.trim() || undefined,
@@ -891,7 +909,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [profiles],
   );
 
-  const updateProfileByAdmin = useCallback(async ({ id, fullName, email, role, active, password, adminPassword }: { id: string; fullName: string; email: string; role: Role; active: boolean; password?: string; adminPassword: string }) => {
+  const updateProfileByAdmin = useCallback(async ({ id, fullName, lastName, dni, email, role, active, password, adminPassword }: { id: string; fullName: string; lastName?: string; dni?: string; email: string; role: Role; active: boolean; password?: string; adminPassword: string }) => {
     if (!user || user.role !== 'admin') {
       throw new Error('Solo el administrador puede editar usuarios.');
     }
@@ -907,19 +925,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     const normalizedEmail = email.trim();
     const normalizedName = fullName.trim();
-    if (!normalizedEmail || !normalizedName) {
-      throw new Error('Nombre y correo son obligatorios.');
+    const normalizedLastName = (lastName ?? '').trim();
+    const normalizedDni = (dni ?? '').trim();
+
+    if (!normalizedEmail || !normalizedName || !normalizedLastName) {
+      throw new Error('Nombre, apellidos y correo son obligatorios.');
     }
 
     const targetProfile = profiles.find((profile) => profile.id === id);
     if (supabase && supabaseConfig.isConfigured && targetProfile) {
       const accessToken = await getSupabaseSessionAccessToken();
 
+      const finalFullName = `${normalizedName} ${normalizedLastName}`.trim();
+
       const { data, error } = await supabase.functions.invoke('admin-user-management', {
         body: {
           action: 'update',
           profileId: targetProfile.id,
-          fullName: normalizedName,
+          fullName: finalFullName,
+          lastName: normalizedLastName,
+          dni: normalizedDni,
           email: normalizedEmail,
           role,
           active,
@@ -969,12 +994,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    const finalFullName = `${normalizedName} ${normalizedLastName}`.trim();
+
     setProfiles((current) => current.map((profile) => {
       if (profile.id !== id) return profile;
 
       const nextProfile: Profile = {
         ...profile,
-        fullName: normalizedName,
+        fullName: finalFullName,
+        lastName: normalizedLastName,
+        dni: normalizedDni || undefined,
         email: normalizedEmail,
         role,
         active,
@@ -985,7 +1014,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }));
 
     if (user.id === id) {
-      setUser((current) => (current ? { ...current, fullName: normalizedName, email: normalizedEmail, role, active } : current));
+      setUser((current) => (current ? {
+        ...current,
+        fullName: finalFullName,
+        lastName: normalizedLastName,
+        dni: normalizedDni || undefined,
+        email: normalizedEmail,
+        role,
+        active,
+      } : current));
     }
   }, [profiles, user]);
 

@@ -5,6 +5,8 @@ export interface Profile {
   authUserId?: string;
   email: string;
   fullName: string;
+  lastName?: string;
+  dni?: string;
   role: Role;
   active: boolean;
   avatarUrl?: string;

@@ -7,6 +7,8 @@ create table if not exists public.profiles (
   id uuid primary key default gen_random_uuid(),
   auth_user_id uuid references auth.users(id) on delete cascade,
   full_name text not null,
+  last_name text,
+  dni text,
   email text not null,
   role text not null check (role in ('admin', 'volunteer', 'guest')),
   active boolean not null default true,
