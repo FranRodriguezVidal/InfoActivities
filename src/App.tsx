@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { Topbar } from './components/Topbar';
 import { ProtectedRoute } from './components/ProtectedRoute';
@@ -12,13 +13,27 @@ import { ProfilePage } from './pages/ProfilePage';
 
 function AppShell() {
   const { user } = useAppContext();
+  const [showScrollHint, setShowScrollHint] = useState(false);
 
-  if (!user) {
-    return <LoginPage />;
-  }
+  useEffect(() => {
+    const checkScrollState = () => {
+      const hasScroll = document.documentElement.scrollHeight > window.innerHeight + 8;
+      const isSmallDisplay = window.innerWidth <= 1024;
+      setShowScrollHint(hasScroll && !isSmallDisplay);
+    };
 
-  if (user.role === 'guest') {
-    return (
+    checkScrollState();
+    window.addEventListener('resize', checkScrollState);
+    window.addEventListener('scroll', checkScrollState, { passive: true });
+
+    return () => {
+      window.removeEventListener('resize', checkScrollState);
+      window.removeEventListener('scroll', checkScrollState);
+    };
+  }, []);
+
+  const content = user ? (
+    user.role === 'guest' ? (
       <div className="app-shell">
         <main className="main-panel main-panel-wide">
           <Topbar />
@@ -28,38 +43,49 @@ function AppShell() {
           </Routes>
         </main>
       </div>
-    );
-  }
+    ) : (
+      <div className="app-shell">
+        <main className="main-panel main-panel-wide">
+          <Topbar />
+          <Routes>
+            <Route path="/" element={<DashboardPage />} />
+            <Route path="/inicio" element={<DashboardPage />} />
+            <Route path="/participants" element={<ParticipantsPage />} />
+            <Route path="/activities" element={<ActivitiesPage />} />
+            <Route path="/profile" element={<ProfilePage />} />
+            <Route
+              path="/config"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AccountsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/accounts"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AccountsPage />
+                </ProtectedRoute>
+              }
+            />
+          </Routes>
+        </main>
+      </div>
+    )
+  ) : (
+    <LoginPage />
+  );
 
   return (
-    <div className="app-shell">
-      <main className="main-panel main-panel-wide">
-        <Topbar />
-        <Routes>
-          <Route path="/" element={<DashboardPage />} />
-          <Route path="/inicio" element={<DashboardPage />} />
-          <Route path="/participants" element={<ParticipantsPage />} />
-          <Route path="/activities" element={<ActivitiesPage />} />
-          <Route path="/profile" element={<ProfilePage />} />
-          <Route
-            path="/config"
-            element={
-              <ProtectedRoute allowedRoles={['admin']}>
-                <AccountsPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/accounts"
-            element={
-              <ProtectedRoute allowedRoles={['admin']}>
-                <AccountsPage />
-              </ProtectedRoute>
-            }
-          />
-        </Routes>
-      </main>
-    </div>
+    <>
+      {content}
+      {showScrollHint && (
+        <div className="scroll-hint-bubble" aria-live="polite">
+          <strong>Tip:</strong> si ves que la página tiene scroll, prueba a ajustar el zoom para una mejor experiencia visual.
+        </div>
+      )}
+    </>
   );
 }
 

@@ -847,6 +847,24 @@ button.secondary-button.back-link-button {
   margin: 0; color: var(--muted); font-size: 0.75rem; text-align: center;
 }
 .loading-shell { min-height: 100vh; display: grid; place-items: center; }
+.scroll-hint-bubble {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 2000;
+  max-width: 320px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 14px;
+  padding: 12px 14px;
+  box-shadow: 0 20px 42px rgba(15, 23, 42, 0.18);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+.scroll-hint-bubble strong {
+  font-weight: 800;
+}
 
 @media (max-width: 960px) {
   .app-shell { flex-direction: column; }
