@@ -112,8 +112,8 @@ interface AppContextValue {
   updateProfileAvatar: (avatarUrl: string | File) => Promise<void>;
   removeProfileAvatar: () => Promise<void>;
   uploadProfileAvatar: (file: File) => Promise<void>;
-  changePassword: (payload: { currentPassword: string; newPassword: string; adminPassword: string }) => Promise<void>;
-  changeEmail: (payload: { newEmail: string; adminPassword: string }) => Promise<void>;
+  changePassword: (payload: { currentPassword: string; newPassword: string; confirmPassword: string }) => Promise<void>;
+  changeEmail: (payload: { newEmail: string; currentPassword: string }) => Promise<void>;
   createAccount: (payload: { email: string; fullName: string; lastName?: string; role: Role; password: string; active?: boolean }) => Promise<void>;
   updateProfileByAdmin: (payload: { id: string; fullName: string; lastName?: string; email: string; role: Role; active: boolean; password?: string; adminPassword: string }) => Promise<void>;
   deleteProfileByAdmin: (payload: { profileId: string; adminPassword: string }) => Promise<void>;
@@ -651,21 +651,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await updateProfileAvatar(publicUrl);
   }, [user]);
 
-  const changePassword = useCallback(async ({ currentPassword, newPassword, adminPassword }: { currentPassword: string; newPassword: string; adminPassword: string; }) => {
+  const changePassword = useCallback(async ({ currentPassword, newPassword, confirmPassword }: { currentPassword: string; newPassword: string; confirmPassword: string; }) => {
     if (!user || !supabase || !supabaseConfig.isConfigured) {
       throw new Error('El cambio de contraseña solo está disponible con Supabase configurado.');
     }
 
-    if (!currentPassword.trim() || !newPassword.trim() || !adminPassword.trim()) {
-      throw new Error('Completa la contraseña actual, la nueva y la de administrador.');
+    if (!currentPassword.trim() || !newPassword.trim() || !confirmPassword.trim()) {
+      throw new Error('Completa la contraseña actual, la nueva y la repetición de la nueva contraseña.');
+    }
+
+    if (newPassword.trim() !== confirmPassword.trim()) {
+      throw new Error('La nueva contraseña y la repetición no coinciden.');
     }
 
     if (newPassword.trim().length < 6) {
       throw new Error('La nueva contraseña debe tener al menos 6 caracteres.');
-    }
-
-    if (adminPassword.trim() !== bootstrapAdmin.password) {
-      throw new Error('La contraseña de administrador no es correcta.');
     }
 
     const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
@@ -685,14 +685,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setUser((current) => (current ? { ...current, updatedAt: current.createdAt } : current));
   }, [user]);
 
-  const changeEmail = useCallback(async ({ newEmail, adminPassword }: { newEmail: string; adminPassword: string; }) => {
+  const changeEmail = useCallback(async ({ newEmail, currentPassword }: { newEmail: string; currentPassword: string; }) => {
     if (!user || !supabase || !supabaseConfig.isConfigured) {
       throw new Error('El cambio de correo solo está disponible con Supabase configurado.');
     }
 
     const normalizedEmail = newEmail.trim().toLowerCase();
-    if (!normalizedEmail || !adminPassword.trim()) {
-      throw new Error('Completa el nuevo correo y la contraseña de administrador.');
+    if (!normalizedEmail || !currentPassword.trim()) {
+      throw new Error('Completa el nuevo correo y la contraseña actual.');
     }
 
     if (normalizedEmail === user.email.toLowerCase()) {
@@ -704,6 +704,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     try {
+      const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
+        email: user.email,
+        password: currentPassword.trim(),
+      });
+
+      if (signInError || !signInData.user) {
+        throw new Error('La contraseña actual no es correcta.');
+      }
+
       const functionName = 'request-profile-email-change';
       const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
       if (sessionError || !sessionData.session?.access_token) {

@@ -17,16 +17,16 @@ export function ProfilePage() {
   const [isSubmittingEmail, setIsSubmittingEmail] = useState(false);
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
-  const [showAdminPassword, setShowAdminPassword] = useState(false);
-  const [showEmailAdminPassword, setShowEmailAdminPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [showEmailCurrentPassword, setShowEmailCurrentPassword] = useState(false);
   const [passwordForm, setPasswordForm] = useState({
     currentPassword: '',
     newPassword: '',
-    adminPassword: '',
+    confirmPassword: '',
   });
   const [emailForm, setEmailForm] = useState({
     newEmail: '',
-    adminPassword: '',
+    currentPassword: '',
   });
 
   if (!user) return null;
@@ -61,16 +61,16 @@ export function ProfilePage() {
   };
 
   const resetPasswordForm = () => {
-    setPasswordForm({ currentPassword: '', newPassword: '', adminPassword: '' });
+    setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
     setShowCurrentPassword(false);
     setShowNewPassword(false);
-    setShowAdminPassword(false);
+    setShowConfirmPassword(false);
     setShowPasswordModal(false);
   };
 
   const resetEmailForm = () => {
-    setEmailForm({ newEmail: '', adminPassword: '' });
-    setShowEmailAdminPassword(false);
+    setEmailForm({ newEmail: '', currentPassword: '' });
+    setShowEmailCurrentPassword(false);
     setShowEmailModal(false);
   };
 
@@ -84,7 +84,7 @@ export function ProfilePage() {
       await changePassword({
         currentPassword: passwordForm.currentPassword,
         newPassword: passwordForm.newPassword,
-        adminPassword: passwordForm.adminPassword,
+        confirmPassword: passwordForm.confirmPassword,
       });
       setSuccess('La contraseña se ha actualizado correctamente.');
       resetPasswordForm();
@@ -109,7 +109,7 @@ export function ProfilePage() {
 
       await changeEmail({
         newEmail: nextEmail,
-        adminPassword: emailForm.adminPassword,
+        currentPassword: emailForm.currentPassword,
       });
       setSuccess('El correo se ha actualizado correctamente.');
       resetEmailForm();
@@ -223,17 +223,17 @@ export function ProfilePage() {
               </label>
 
               <label>
-                <span>Contraseña de administrador</span>
+                <span>Contraseña actual</span>
                 <div className="password-field compact">
                   <input
-                    type={showEmailAdminPassword ? 'text' : 'password'}
-                    value={emailForm.adminPassword}
-                    onChange={(event) => setEmailForm((current) => ({ ...current, adminPassword: event.target.value }))}
-                    placeholder="Confirma con la contraseña de admin"
-                    autoComplete="off"
+                    type={showEmailCurrentPassword ? 'text' : 'password'}
+                    value={emailForm.currentPassword}
+                    onChange={(event) => setEmailForm((current) => ({ ...current, currentPassword: event.target.value }))}
+                    placeholder="Escribe tu contraseña actual"
+                    autoComplete="current-password"
                   />
-                  <button type="button" onClick={() => setShowEmailAdminPassword((value) => !value)} aria-label="Mostrar contraseña de administrador">
-                    {showEmailAdminPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  <button type="button" onClick={() => setShowEmailCurrentPassword((value) => !value)} aria-label="Mostrar contraseña actual">
+                    {showEmailCurrentPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
               </label>
@@ -295,17 +295,17 @@ export function ProfilePage() {
               </label>
 
               <label>
-                <span>Contraseña de administrador</span>
+                <span>Repetir nueva contraseña</span>
                 <div className="password-field compact">
                   <input
-                    type={showAdminPassword ? 'text' : 'password'}
-                    value={passwordForm.adminPassword}
-                    onChange={(event) => setPasswordForm((current) => ({ ...current, adminPassword: event.target.value }))}
-                    placeholder="Confirma con la contraseña de admin"
-                    autoComplete="off"
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    value={passwordForm.confirmPassword}
+                    onChange={(event) => setPasswordForm((current) => ({ ...current, confirmPassword: event.target.value }))}
+                    placeholder="Repite la nueva contraseña"
+                    autoComplete="new-password"
                   />
-                  <button type="button" onClick={() => setShowAdminPassword((value) => !value)} aria-label="Mostrar contraseña de administrador">
-                    {showAdminPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  <button type="button" onClick={() => setShowConfirmPassword((value) => !value)} aria-label="Mostrar repetición de la nueva contraseña">
+                    {showConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
               </label>

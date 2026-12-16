@@ -17,6 +17,8 @@ export function AccountsPage() {
   const [showDeletePassword, setShowDeletePassword] = useState(false);
   const [showEditPassword, setShowEditPassword] = useState(false);
   const [showEditAdminPassword, setShowEditAdminPassword] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize] = useState(3);
   const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -35,6 +37,17 @@ export function AccountsPage() {
     if (!normalized) return nextProfiles;
     return nextProfiles.filter((profile) => profile.fullName.toLowerCase().includes(normalized) || profile.email.toLowerCase().includes(normalized));
   }, [accountTab, profiles, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredProfiles.length / pageSize));
+  const currentPageProfiles = useMemo(() => {
+    const startIndex = (currentPage - 1) * pageSize;
+    return filteredProfiles.slice(startIndex, startIndex + pageSize);
+  }, [currentPage, filteredProfiles, pageSize]);
+
+  const handleTabChange = (nextTab: 'all' | 'admin' | 'regular') => {
+    setAccountTab(nextTab);
+    setCurrentPage(1);
+  };
 
   const openEdit = (profile: Profile) => {
     const [firstName, ...rest] = (profile.fullName || '').split(/\s+/).filter(Boolean);
@@ -146,7 +159,6 @@ export function AccountsPage() {
     <div className="page-shell">
       <div className="page-header split-header">
         <div>
-          <p className="eyebrow">Configuración</p>
           <h2>Gestión de cuentas</h2>
         </div>
         <Link to="/" className="secondary-button back-link-button">
@@ -181,21 +193,34 @@ export function AccountsPage() {
                 </button>
               </div>
             </label>
-            <label>
+            <label className="role-toggle-field">
               <span>Tipo de usuario</span>
-              <select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value as Role })}>
-                <option value="admin">Administrador</option>
-                <option value="volunteer">Voluntario</option>
-                <option value="guest">Voluntario invitado</option>
-              </select>
+              <div className="role-select-wrap">
+                <select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value as Role })}>
+                  <option value="admin">Administrador</option>
+                  <option value="volunteer">Voluntario</option>
+                  <option value="guest">Voluntario invitado</option>
+                </select>
+
+                <label className="switch-field">
+                  <input type="checkbox" checked={form.active} onChange={(event) => setForm({ ...form, active: event.target.checked })} />
+                  <span className="switch-track" aria-hidden="true">
+                    <span className="switch-thumb" />
+                  </span>
+                  <span className="switch-label">{form.active ? 'Activa' : 'Inactiva'}</span>
+                </label>
+              </div>
             </label>
-            <label className="checkbox-row">
-              <input type="checkbox" checked={form.active} onChange={(event) => setForm({ ...form, active: event.target.checked })} />
-              <span>Cuenta activa</span>
-            </label>
-            {error && <div className="error-box">{error}</div>}
-            {success && <div className="success-box">{success}</div>}
-            <button type="submit" className="primary-button">Crear cuenta</button>
+            <div className="form-submit-shell">
+              <button type="submit" className="primary-button full-width-button">Crear cuenta</button>
+              {(error || success) && (
+                <div className="form-status-block">
+                  <span className="form-status-label">Resultado</span>
+                  {error && <div className="error-box">{error}</div>}
+                  {success && <div className="success-box">{success}</div>}
+                </div>
+              )}
+            </div>
           </form>
         </section>
 
@@ -205,13 +230,13 @@ export function AccountsPage() {
           </div>
 
           <div className="account-tabs" aria-label="Filtros de usuarios">
-            <button type="button" className={accountTab === 'all' ? 'account-tab active' : 'account-tab'} onClick={() => setAccountTab('all')}>
+            <button type="button" className={accountTab === 'all' ? 'account-tab active' : 'account-tab'} onClick={() => handleTabChange('all')}>
               Todos
             </button>
-            <button type="button" className={accountTab === 'admin' ? 'account-tab active admin-tab' : 'account-tab admin-tab'} onClick={() => setAccountTab('admin')}>
+            <button type="button" className={accountTab === 'admin' ? 'account-tab active admin-tab' : 'account-tab admin-tab'} onClick={() => handleTabChange('admin')}>
               Administradores
             </button>
-            <button type="button" className={accountTab === 'regular' ? 'account-tab active' : 'account-tab'} onClick={() => setAccountTab('regular')}>
+            <button type="button" className={accountTab === 'regular' ? 'account-tab active' : 'account-tab'} onClick={() => handleTabChange('regular')}>
               Voluntarios
             </button>
           </div>
@@ -225,11 +250,14 @@ export function AccountsPage() {
 
           <div className="search-row">
             <Search size={16} color="#64748b" />
-            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar por nombre o correo" />
+            <input value={search} onChange={(event) => {
+              setSearch(event.target.value);
+              setCurrentPage(1);
+            }} placeholder="Buscar por nombre o correo" />
           </div>
 
           <div className={accountTab === 'admin' ? 'list-table admin-zone' : 'list-table'}>
-            {filteredProfiles.map((profile) => (
+            {currentPageProfiles.map((profile) => (
               <div key={profile.id} className={profile.role === 'admin' ? 'list-row account-row admin-row' : 'list-row account-row'}>
                 <div>
                   <strong>{profile.fullName}</strong>
@@ -247,6 +275,28 @@ export function AccountsPage() {
               </div>
             ))}
           </div>
+
+          {filteredProfiles.length > pageSize && (
+            <div className="pagination-row" aria-label="Paginación de usuarios">
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                disabled={currentPage === 1}
+              >
+                Anterior
+              </button>
+              <span className="pagination-info">Mostrando {Math.min((currentPage - 1) * pageSize + 1, filteredProfiles.length)}-{Math.min(currentPage * pageSize, filteredProfiles.length)} de {filteredProfiles.length}</span>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+                disabled={currentPage === totalPages}
+              >
+                Siguiente
+              </button>
+            </div>
+          )}
         </section>
       </div>
 
