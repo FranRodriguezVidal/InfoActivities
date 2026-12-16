@@ -13,13 +13,14 @@ import { ProfilePage } from './pages/ProfilePage';
 
 function AppShell() {
   const { user } = useAppContext();
+  const [isScrollHintDismissed, setIsScrollHintDismissed] = useState(false);
   const [showScrollHint, setShowScrollHint] = useState(false);
 
   useEffect(() => {
     const checkScrollState = () => {
       const hasScroll = document.documentElement.scrollHeight > window.innerHeight + 8;
       const isSmallDisplay = window.innerWidth <= 1024;
-      setShowScrollHint(hasScroll && !isSmallDisplay);
+      setShowScrollHint(hasScroll && !isSmallDisplay && !isScrollHintDismissed);
     };
 
     checkScrollState();
@@ -30,7 +31,12 @@ function AppShell() {
       window.removeEventListener('resize', checkScrollState);
       window.removeEventListener('scroll', checkScrollState);
     };
-  }, []);
+  }, [isScrollHintDismissed]);
+
+  const dismissScrollHint = () => {
+    setIsScrollHintDismissed(true);
+    setShowScrollHint(false);
+  };
 
   const content = user ? (
     user.role === 'guest' ? (
@@ -82,6 +88,9 @@ function AppShell() {
       {content}
       {showScrollHint && (
         <div className="scroll-hint-bubble" aria-live="polite">
+          <button type="button" className="scroll-hint-close" onClick={dismissScrollHint} aria-label="Cerrar aviso de scroll">
+            ×
+          </button>
           <strong>Tip:</strong> si ves que la página tiene scroll, prueba a ajustar el zoom para una mejor experiencia visual.
         </div>
       )}
