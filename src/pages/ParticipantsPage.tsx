@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { ArrowDownAZ, ArrowLeft, ArrowUpAZ, Check, Eye, EyeOff, Mail, Minus, Plus, Search, X } from 'lucide-react';
+import { ArrowDownAZ, ArrowLeft, ArrowUpAZ, BarChart3, Check, Eye, EyeOff, Mail, Minus, Plus, Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 import { findParticipantDuplicateMatch, normalizeParticipantRow, parseCsvFile, parseXlsxFile } from '../services/importExport';
@@ -302,6 +302,9 @@ export function ParticipantsPage() {
         <div className="button-group button-group-wide">
           <button type="button" className="icon-button-square" aria-label="Correo" title="Correo">
             <Mail size={16} />
+          </button>
+          <button type="button" className="secondary-button" onClick={() => alert('Estadísticas en construcción')}>
+            <BarChart3 size={16} /> Estadísticas
           </button>
           <button type="button" className="secondary-button" onClick={openCreateModal}>
             <Plus size={16} /> Crear participante
