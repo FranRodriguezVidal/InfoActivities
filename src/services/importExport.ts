@@ -1,6 +1,150 @@
 import * as XLSX from 'xlsx';
 import Papa from 'papaparse';
-import type { ImportPreviewRow } from '../types';
+import type { ImportPreviewRow, Participant, ParticipantValidationStatus } from '../types';
+
+const fieldAliases = {
+  nombre: ['nombre','first_name','first','firstName','name'],
+  apellidos: ['apellidos','apellido','last_name','lastName','surname','family_name'],
+  email: ['email','correo','mail'],
+  telefono: ['telefono','phone','mobile','movil','tel','tlf','telefono_movil'],
+  fechaNacimiento: ['fecha_nacimiento','fechaNacimiento','birthdate','birth_date','nacimiento','cumpleanos','fecha'],
+  dni: ['dni','documento','documento_identidad','nif','nie'],
+};
+
+const normalizeText = (value: unknown): string => {
+  if (value == null) return '';
+  return String(value).trim().replace(/\s+/g, ' ');
+};
+
+const removeAccents = (value: string): string => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+const normalizeKey = (value: string): string => removeAccents(value.toLowerCase()).replace(/[^a-z0-9]/g, '');
+
+const getNormalizedValue = (row: Record<string, unknown>, aliases: string[]): string => {
+  const keys = Object.keys(row);
+  for (const alias of aliases) {
+    const match = keys.find((key) => normalizeKey(key) === normalizeKey(alias));
+    if (match) {
+      return normalizeText(row[match]);
+    }
+  }
+  return '';
+};
+
+const normalizeDateToIso = (value: unknown): string => {
+  const raw = normalizeText(value);
+  if (!raw) return '';
+  const candidate = raw.replace(/\s+/g, '');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(candidate)) {
+    return candidate;
+  }
+  const compact = candidate.replace(/[^\d]/g, '');
+  if (/^\d{8}$/.test(compact)) {
+    const day = compact.slice(0, 2);
+    const month = compact.slice(2, 4);
+    const year = compact.slice(4, 8);
+    return `${year}-${month}-${day}`;
+  }
+  const parts = candidate.split(/[\/.-]/).filter(Boolean);
+  if (parts.length === 3) {
+    const [first, second, third] = parts;
+    const year = third.length === 4 ? third : first.length === 4 ? first : '';
+    const month = year === third ? second : first;
+    const day = year === third ? first : second;
+    if (year && month && day) {
+      const monthNum = Number(month);
+      const dayNum = Number(day);
+      if (monthNum >= 1 && monthNum <= 12 && dayNum >= 1 && dayNum <= 31) {
+        return `${year}-${String(monthNum).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+      }
+    }
+  }
+  return '';
+};
+
+const normalizePhone = (value: unknown): string => {
+  const raw = normalizeText(value);
+  if (!raw) return '';
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return '';
+  const trimmed = digits.startsWith('34') && digits.length === 11 ? digits.slice(2) : digits;
+  if (trimmed.length === 9) return trimmed;
+  return trimmed.length >= 9 ? trimmed.slice(-9) : '';
+};
+
+const normalizeDni = (value: unknown): string => {
+  const raw = normalizeText(value);
+  if (!raw) return '';
+  const cleaned = raw.replace(/\s+/g, '').toUpperCase();
+  return cleaned;
+};
+
+const toDisplayName = (value: string): string => {
+  if (!value) return '';
+  return value
+    .toLowerCase()
+    .split(' ')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+};
+
+const isValidCalendarDate = (dateValue: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue)) return false;
+  const [year, month, day] = dateValue.split('-').map(Number);
+  const candidate = new Date(year, month - 1, day);
+  return candidate.getFullYear() === year && candidate.getMonth() === month - 1 && candidate.getDate() === day;
+};
+
+const isValidEmail = (value: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+
+const isValidPhone = (value: string): boolean => /^\d{9}$/.test(value);
+
+const isValidDni = (value: string): boolean => /^[0-9]{8}[A-Z]$/.test(value);
+
+const isValidParticipantDni = (value: string): boolean => !value || isValidDni(value);
+
+export function normalizeParticipantRow(row: Record<string, unknown>): { participant: Partial<Participant>; validation: ParticipantValidationStatus } {
+  const nombre = toDisplayName(getNormalizedValue(row, fieldAliases.nombre));
+  const apellidos = toDisplayName(getNormalizedValue(row, fieldAliases.apellidos));
+  const email = normalizeText(getNormalizedValue(row, fieldAliases.email)).toLowerCase();
+  const telefono = normalizePhone(getNormalizedValue(row, fieldAliases.telefono));
+  const fechaNacimiento = normalizeDateToIso(getNormalizedValue(row, fieldAliases.fechaNacimiento));
+  const dni = normalizeDni(getNormalizedValue(row, fieldAliases.dni));
+
+  const validation: ParticipantValidationStatus = {
+    nombre: !!nombre,
+    apellidos: !!apellidos,
+    email: !!email && isValidEmail(email),
+    telefono: !telefono || isValidPhone(telefono),
+    fechaNacimiento: !!fechaNacimiento && isValidCalendarDate(fechaNacimiento),
+    valid: !!nombre && !!apellidos && !!email && isValidEmail(email) && (!!fechaNacimiento && isValidCalendarDate(fechaNacimiento)),
+    issues: [
+      !nombre ? 'Falta el nombre.' : '',
+      !apellidos ? 'Falta el apellido.' : '',
+      !email ? 'Falta el email.' : !isValidEmail(email) ? 'El email no es válido.' : '',
+      !!telefono && !isValidPhone(telefono) ? 'El teléfono no tiene 9 dígitos válidos.' : '',
+      !fechaNacimiento ? 'Falta la fecha de nacimiento.' : !isValidCalendarDate(fechaNacimiento) ? 'La fecha no es válida.' : '',
+    ].filter(Boolean),
+  };
+
+  if (dni && !isValidParticipantDni(dni)) {
+    validation.issues.push('El DNI no tiene el formato válido.');
+    validation.valid = false;
+  }
+
+  return {
+    participant: {
+      nombre: nombre || undefined,
+      apellidos: apellidos || undefined,
+      email: email || undefined,
+      telefono: telefono || undefined,
+      dni: dni || undefined,
+      fechaNacimiento: fechaNacimiento || undefined,
+    },
+    validation,
+  };
+}
 
 export function parseCsvFile(file: File): Promise<ImportPreviewRow[]> {
   return new Promise((resolve, reject) => {

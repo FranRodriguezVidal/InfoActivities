@@ -123,6 +123,7 @@ interface AppContextValue {
   deleteProfileByAdmin: (payload: { profileId: string; adminPassword: string }) => Promise<void>;
   createParticipant: (participant: Omit<Participant, 'id' | 'createdAt' | 'updatedAt'>) => void;
   updateParticipant: (participantId: string, changes: Partial<Participant>) => void;
+  deleteParticipant: (participantId: string) => void;
   createActivity: (activity: Omit<Activity, 'id' | 'createdAt' | 'updatedAt'>) => void;
   updateActivity: (activityId: string, changes: Partial<Activity>) => void;
   deleteActivity: (activityId: string) => void;
@@ -148,6 +149,20 @@ function mapProfileFromSupabase(profileData: any): Profile {
     active: profileData.active,
     avatarUrl: profileData.avatar_url,
     createdAt: profileData.created_at,
+  };
+}
+
+function mapParticipantFromSupabase(participantData: any): Participant {
+  return {
+    id: participantData.id,
+    nombre: String(participantData.nombre ?? '').trim() || 'Sin nombre',
+    apellidos: String(participantData.apellidos ?? '').trim() || 'Sin apellidos',
+    email: participantData.email ?? undefined,
+    dni: undefined,
+    telefono: undefined,
+    fechaNacimiento: participantData.fecha_nacimiento ? String(participantData.fecha_nacimiento).slice(0, 10) : undefined,
+    createdAt: participantData.created_at ?? new Date().toISOString(),
+    updatedAt: participantData.updated_at ?? participantData.created_at ?? new Date().toISOString(),
   };
 }
 
@@ -179,6 +194,23 @@ async function getSupabaseSessionAccessToken(): Promise<string> {
   }
 
   return sessionData.session.access_token;
+}
+
+async function loadParticipantsFromSupabase(): Promise<Participant[]> {
+  if (!supabase || !supabaseConfig.isConfigured) {
+    return [];
+  }
+
+  const { data, error } = await supabase
+    .from('participants')
+    .select('*')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    throw new Error(error.message || 'No se pudieron cargar los participantes de Supabase.');
+  }
+
+  return (data ?? []).map(mapParticipantFromSupabase);
 }
 
 async function verifyAdminPassword(adminPassword: string, currentAdminEmail?: string): Promise<boolean> {
@@ -456,8 +488,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
             setLoading(false);
 
             try {
-              const nextProfiles = await loadProfilesFromSupabase();
+              const [nextProfiles, nextParticipants] = await Promise.all([
+                loadProfilesFromSupabase(),
+                loadParticipantsFromSupabase(),
+              ]);
               setProfiles(nextProfiles);
+              setParticipants(nextParticipants);
             } catch {
               // Se mantiene la sesión aunque la carga de perfiles falle temporalmente.
             }
@@ -543,8 +579,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        const nextProfiles = await loadProfilesFromSupabase();
+        const [nextProfiles, nextParticipants] = await Promise.all([
+          loadProfilesFromSupabase(),
+          loadParticipantsFromSupabase(),
+        ]);
         setProfiles(nextProfiles);
+        setParticipants(nextParticipants);
       } catch {
         // La sesión entra igualmente; la sincronización de perfiles se reintenta más adelante.
       }
@@ -1086,7 +1126,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setProfiles((current) => current.filter((profile) => profile.id !== profileId));
   }, [profiles, supabase, user]);
 
-  const createParticipant = useCallback((payload: Omit<Participant, 'id' | 'createdAt' | 'updatedAt'>) => {
+  const createParticipant = useCallback(async (payload: Omit<Participant, 'id' | 'createdAt' | 'updatedAt'>) => {
+    if (supabase && supabaseConfig.isConfigured) {
+      const normalizedPayload = {
+        nombre: payload.nombre.trim(),
+        apellidos: payload.apellidos.trim(),
+        email: payload.email?.trim() || null,
+        fecha_nacimiento: payload.fechaNacimiento || null,
+      };
+
+      const { data, error } = await supabase
+        .from('participants')
+        .insert(normalizedPayload)
+        .select('*')
+        .single();
+
+      if (error) {
+        throw new Error(error.message || 'No se pudo crear el participante en Supabase.');
+      }
+
+      const nextParticipant = mapParticipantFromSupabase(data);
+      setParticipants((current) => [nextParticipant, ...current]);
+      return;
+    }
+
     const record: Participant = {
       id: `participant-${Date.now()}`,
       ...payload,
@@ -1096,7 +1159,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setParticipants((current) => [record, ...current]);
   }, []);
 
-  const updateParticipant = useCallback((participantId: string, changes: Partial<Participant>) => {
+  const updateParticipant = useCallback(async (participantId: string, changes: Partial<Participant>) => {
+    if (supabase && supabaseConfig.isConfigured) {
+      const nextChanges = {
+        ...(changes.nombre ? { nombre: changes.nombre.trim() } : {}),
+        ...(changes.apellidos ? { apellidos: changes.apellidos.trim() } : {}),
+        ...(changes.email !== undefined ? { email: changes.email.trim() || null } : {}),
+        ...(changes.fechaNacimiento !== undefined ? { fecha_nacimiento: changes.fechaNacimiento || null } : {}),
+        updated_at: new Date().toISOString(),
+      };
+
+      const { data, error } = await supabase
+        .from('participants')
+        .update(nextChanges)
+        .eq('id', participantId)
+        .select('*')
+        .single();
+
+      if (error) {
+        throw new Error(error.message || 'No se pudo actualizar el participante en Supabase.');
+      }
+
+      const nextParticipant = mapParticipantFromSupabase(data);
+      setParticipants((current) => current.map((participant) => participant.id === participantId ? nextParticipant : participant));
+      return;
+    }
+
     setParticipants((current) =>
       current.map((participant) =>
         participant.id === participantId
@@ -1104,6 +1192,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
           : participant,
       ),
     );
+  }, []);
+
+  const deleteParticipant = useCallback(async (participantId: string) => {
+    if (supabase && supabaseConfig.isConfigured) {
+      const { error } = await supabase
+        .from('participants')
+        .delete()
+        .eq('id', participantId);
+
+      if (error) {
+        throw new Error(error.message || 'No se pudo borrar el participante en Supabase.');
+      }
+
+      setParticipants((current) => current.filter((participant) => participant.id !== participantId));
+      return;
+    }
+
+    setParticipants((current) => current.filter((participant) => participant.id !== participantId));
   }, []);
 
   const createActivity = useCallback((payload: Omit<Activity, 'id' | 'createdAt' | 'updatedAt'>) => {
@@ -1178,12 +1284,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       deleteProfileByAdmin,
       createParticipant,
       updateParticipant,
+      deleteParticipant,
       createActivity,
       updateActivity,
       deleteActivity,
       assignActivityToGuest,
     }),
-    [activities, assignments, changeEmail, changePassword, createAccount, createActivity, createParticipant, deleteActivity, deleteProfileByAdmin, dismissSessionWarning, loading, participants, profiles, removeProfileAvatar, showSessionWarning, signIn, signOut, updateActivity, updateParticipant, updateProfileByAdmin, user, updateProfileAvatar, uploadProfileAvatar, assignActivityToGuest],
+    [activities, assignments, changeEmail, changePassword, createAccount, createActivity, createParticipant, deleteActivity, deleteParticipant, deleteProfileByAdmin, dismissSessionWarning, loading, participants, profiles, removeProfileAvatar, showSessionWarning, signIn, signOut, updateActivity, updateParticipant, updateProfileByAdmin, user, updateProfileAvatar, uploadProfileAvatar, assignActivityToGuest],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

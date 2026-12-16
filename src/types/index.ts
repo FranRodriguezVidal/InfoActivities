@@ -13,12 +13,25 @@ export interface Profile {
   createdAt: string;
 }
 
+export interface ParticipantValidationStatus {
+  nombre: boolean;
+  apellidos: boolean;
+  email: boolean;
+  telefono: boolean;
+  fechaNacimiento: boolean;
+  valid: boolean;
+  issues: string[];
+}
+
 export interface Participant {
   id: string;
   nombre: string;
   apellidos: string;
+  dni?: string;
   email?: string;
+  telefono?: string;
   fechaNacimiento?: string;
+  validation?: ParticipantValidationStatus;
   createdAt: string;
   updatedAt: string;
 }
