@@ -13,6 +13,8 @@ import { extractFunctionErrorMessage } from '../lib/functionErrors';
 
 const STORAGE_KEY = 'infoactivities-demo-data';
 const SESSION_KEY = 'infoactivities-session';
+const INACTIVITY_WARNING_MS = 4 * 60 * 1000;
+const INACTIVITY_TIMEOUT_MS = 5 * 60 * 1000;
 
 const defaultProfiles: Profile[] = [
   {
@@ -109,6 +111,8 @@ interface AppContextValue {
   demoMode: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => void;
+  showSessionWarning: boolean;
+  dismissSessionWarning: () => void;
   updateProfileAvatar: (avatarUrl: string | File) => Promise<void>;
   removeProfileAvatar: () => Promise<void>;
   uploadProfileAvatar: (file: File) => Promise<void>;
@@ -361,6 +365,64 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [assignments, setAssignments] = useState<ActivityAssignment[]>(initialData.assignments);
   const [user, setUser] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showSessionWarning, setShowSessionWarning] = useState(false);
+
+  const signOut = useCallback(async () => {
+    if (supabase && supabaseConfig.isConfigured) {
+      await supabase.auth.signOut();
+    }
+    setUser(null);
+    setShowSessionWarning(false);
+    localStorage.removeItem(SESSION_KEY);
+  }, []);
+
+  useEffect(() => {
+    if (!user) {
+      setShowSessionWarning(false);
+      return;
+    }
+
+    let timeoutId: number | undefined;
+    let warningId: number | undefined;
+
+    const clearTimers = () => {
+      if (timeoutId) {
+        window.clearTimeout(timeoutId);
+      }
+      if (warningId) {
+        window.clearTimeout(warningId);
+      }
+    };
+
+    const resetSessionTimer = () => {
+      clearTimers();
+      setShowSessionWarning(false);
+
+      warningId = window.setTimeout(() => {
+        setShowSessionWarning(true);
+      }, INACTIVITY_WARNING_MS);
+
+      timeoutId = window.setTimeout(async () => {
+        setShowSessionWarning(false);
+        await signOut();
+      }, INACTIVITY_TIMEOUT_MS);
+    };
+
+    const activityEvents = ['mousedown', 'mousemove', 'keydown', 'scroll', 'touchstart', 'click'];
+
+    activityEvents.forEach((eventName) => {
+      window.addEventListener(eventName, resetSessionTimer, { passive: true });
+    });
+
+    resetSessionTimer();
+
+    return () => {
+      activityEvents.forEach((eventName) => {
+        window.removeEventListener(eventName, resetSessionTimer);
+      });
+      clearTimers();
+    };
+  }, [signOut, user]);
 
   useEffect(() => {
     const restoreSession = async () => {
@@ -555,14 +617,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     throw new Error('Credenciales incorrectas.');
   }, [profiles]);
-
-  const signOut = useCallback(async () => {
-    if (supabase && supabaseConfig.isConfigured) {
-      await supabase.auth.signOut();
-    }
-    setUser(null);
-    localStorage.removeItem(SESSION_KEY);
-  }, []);
 
   const updateProfileAvatar = useCallback(async (avatarUrl: string | File) => {
     if (!user) return;
@@ -1097,6 +1151,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const dismissSessionWarning = useCallback(() => {
+    setShowSessionWarning(false);
+  }, []);
+
   const value = useMemo<AppContextValue>(
     () => ({
       user,
@@ -1108,6 +1166,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       demoMode: demoModeEnabled,
       signIn,
       signOut,
+      showSessionWarning,
+      dismissSessionWarning,
       updateProfileAvatar,
       removeProfileAvatar,
       uploadProfileAvatar,
@@ -1123,7 +1183,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       deleteActivity,
       assignActivityToGuest,
     }),
-    [activities, assignments, changeEmail, changePassword, createAccount, createActivity, createParticipant, deleteActivity, deleteProfileByAdmin, loading, participants, profiles, removeProfileAvatar, signIn, signOut, updateActivity, updateParticipant, updateProfileByAdmin, user, updateProfileAvatar, uploadProfileAvatar, assignActivityToGuest],
+    [activities, assignments, changeEmail, changePassword, createAccount, createActivity, createParticipant, deleteActivity, deleteProfileByAdmin, dismissSessionWarning, loading, participants, profiles, removeProfileAvatar, showSessionWarning, signIn, signOut, updateActivity, updateParticipant, updateProfileByAdmin, user, updateProfileAvatar, uploadProfileAvatar, assignActivityToGuest],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

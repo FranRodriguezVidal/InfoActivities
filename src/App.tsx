@@ -12,7 +12,7 @@ import { ParticipantsPage } from './pages/ParticipantsPage';
 import { ProfilePage } from './pages/ProfilePage';
 
 function AppShell() {
-  const { user } = useAppContext();
+  const { user, showSessionWarning, dismissSessionWarning } = useAppContext();
   const [isScrollHintDismissed, setIsScrollHintDismissed] = useState(false);
   const [showScrollHint, setShowScrollHint] = useState(false);
 
@@ -86,6 +86,24 @@ function AppShell() {
   return (
     <>
       {content}
+      {showSessionWarning && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="session-warning-title">
+          <div className="modal-card session-warning-modal">
+            <div className="modal-header">
+              <h3 id="session-warning-title">¿Sigues ahí?</h3>
+              <button type="button" className="icon-button" onClick={dismissSessionWarning} aria-label="Cerrar aviso de sesión">
+                ×
+              </button>
+            </div>
+            <div className="modal-form">
+              <p className="session-warning-text">Tu sesión está a punto de cerrarse por inactividad. Si sigues trabajando, pulsa continuar.</p>
+              <div className="modal-actions">
+                <button type="button" className="primary-button" onClick={dismissSessionWarning}>Sí, estoy aquí</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
       {showScrollHint && (
         <div className="scroll-hint-bubble" aria-live="polite">
           <button type="button" className="scroll-hint-close" onClick={dismissScrollHint} aria-label="Cerrar aviso de scroll">
