@@ -123,7 +123,7 @@ interface AppContextValue {
   deleteProfileByAdmin: (payload: { profileId: string; adminPassword: string }) => Promise<void>;
   createParticipant: (participant: Omit<Participant, 'id' | 'createdAt' | 'updatedAt'>) => void;
   updateParticipant: (participantId: string, changes: Partial<Participant>) => void;
-  deleteParticipant: (participantId: string) => void;
+  deleteParticipant: (participantId: string, currentPassword: string) => Promise<void>;
   createActivity: (activity: Omit<Activity, 'id' | 'createdAt' | 'updatedAt'>) => void;
   updateActivity: (activityId: string, changes: Partial<Activity>) => void;
   deleteActivity: (activityId: string) => void;
@@ -158,8 +158,8 @@ function mapParticipantFromSupabase(participantData: any): Participant {
     nombre: String(participantData.nombre ?? '').trim() || 'Sin nombre',
     apellidos: String(participantData.apellidos ?? '').trim() || 'Sin apellidos',
     email: participantData.email ?? undefined,
-    dni: undefined,
-    telefono: undefined,
+    dni: participantData.dni ?? undefined,
+    telefono: participantData.telefono ?? undefined,
     fechaNacimiento: participantData.fecha_nacimiento ? String(participantData.fecha_nacimiento).slice(0, 10) : undefined,
     createdAt: participantData.created_at ?? new Date().toISOString(),
     updatedAt: participantData.updated_at ?? participantData.created_at ?? new Date().toISOString(),
@@ -1132,6 +1132,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         nombre: payload.nombre.trim(),
         apellidos: payload.apellidos.trim(),
         email: payload.email?.trim() || null,
+        dni: payload.dni?.trim() || null,
+        telefono: payload.telefono?.trim() || null,
         fecha_nacimiento: payload.fechaNacimiento || null,
       };
 
@@ -1165,6 +1167,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ...(changes.nombre ? { nombre: changes.nombre.trim() } : {}),
         ...(changes.apellidos ? { apellidos: changes.apellidos.trim() } : {}),
         ...(changes.email !== undefined ? { email: changes.email.trim() || null } : {}),
+        ...(changes.dni !== undefined ? { dni: changes.dni?.trim() || null } : {}),
+        ...(changes.telefono !== undefined ? { telefono: changes.telefono?.trim() || null } : {}),
         ...(changes.fechaNacimiento !== undefined ? { fecha_nacimiento: changes.fechaNacimiento || null } : {}),
         updated_at: new Date().toISOString(),
       };
@@ -1194,8 +1198,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
-  const deleteParticipant = useCallback(async (participantId: string) => {
+  const deleteParticipant = useCallback(async (participantId: string, currentPassword: string) => {
+    if (!currentPassword || !currentPassword.trim()) {
+      throw new Error('La contraseña actual es obligatoria para borrar un participante.');
+    }
+
     if (supabase && supabaseConfig.isConfigured) {
+      if (!user || !user.email) {
+        throw new Error('No hay sesión activa para validar la contraseña.');
+      }
+
+      const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
+        email: user.email,
+        password: currentPassword.trim(),
+      });
+
+      if (signInError || !signInData.user) {
+        throw new Error('La contraseña actual no es correcta.');
+      }
+
       const { error } = await supabase
         .from('participants')
         .delete()
@@ -1210,7 +1231,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     setParticipants((current) => current.filter((participant) => participant.id !== participantId));
-  }, []);
+  }, [user]);
 
   const createActivity = useCallback((payload: Omit<Activity, 'id' | 'createdAt' | 'updatedAt'>) => {
     const record: Activity = {

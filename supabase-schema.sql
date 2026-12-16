@@ -20,6 +20,8 @@ create table if not exists public.participants (
   nombre text not null,
   apellidos text not null,
   email text,
+  dni text,
+  telefono text,
   fecha_nacimiento date,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -73,6 +75,9 @@ drop policy if exists "profiles_self_insert" on public.profiles;
 drop policy if exists "profiles_self_update" on public.profiles;
 drop policy if exists "participants_volunteers_read" on public.participants;
 drop policy if exists "participants_admin_manage" on public.participants;
+
+alter table public.participants add column if not exists dni text;
+alter table public.participants add column if not exists telefono text;
 drop policy if exists "activities_admin_manage" on public.activities;
 drop policy if exists "activities_role_read" on public.activities;
 drop policy if exists "activities_guest_assigned_only" on public.activities;

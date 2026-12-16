@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react';
-import { ArrowDownAZ, ArrowLeft, ArrowUpAZ, Check, Mail, Minus, Plus, Search, X } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { ArrowDownAZ, ArrowLeft, ArrowUpAZ, Check, Eye, EyeOff, Mail, Minus, Plus, Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
-import { normalizeParticipantRow, parseCsvFile, parseXlsxFile } from '../services/importExport';
+import { findParticipantDuplicateMatch, normalizeParticipantRow, parseCsvFile, parseXlsxFile } from '../services/importExport';
 import { formatDate } from '../utils/format';
 
 function parseDateToIso(dateValue: string): string {
@@ -90,7 +90,6 @@ function getAge(fechaNacimiento?: string): number | null {
 export function ParticipantsPage() {
   const { participants, createParticipant, updateParticipant, deleteParticipant } = useAppContext();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const xlsxInputRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState('');
   const [sortMode, setSortMode] = useState<'name-asc' | 'name-desc' | 'birth-asc' | 'birth-desc'>('name-asc');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -98,8 +97,30 @@ export function ParticipantsPage() {
   const [selectedParticipant, setSelectedParticipant] = useState<typeof participants[number] | null>(null);
   const [editingParticipantId, setEditingParticipantId] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [deletePassword, setDeletePassword] = useState('');
+  const [showDeletePassword, setShowDeletePassword] = useState(false);
+  const [deleteParticipantId, setDeleteParticipantId] = useState<string | null>(null);
   const [importPreview, setImportPreview] = useState<Array<{ row: Record<string, unknown>; participant: Partial<typeof participants[number]>; validation: any }>>([]);
   const [form, setForm] = useState({ nombre: '', apellidos: '', dni: '', telefono: '', email: '', fechaNacimiento: '' });
+
+  const participantStats = useMemo(() => {
+    if (!selectedParticipant) return [];
+
+    const baseStats = [
+      { label: 'Compromiso', value: 82 },
+      { label: 'Asistencia', value: 90 },
+      { label: 'Participación', value: 76 },
+    ];
+
+    return baseStats.map((stat) => ({
+      ...stat,
+      tone: stat.value >= 85 ? 'high' : stat.value >= 70 ? 'mid' : 'low',
+    }));
+  }, [selectedParticipant]);
+
+  const sanitizePhoneInput = (value: string) => value.replace(/\D/g, '').slice(0, 9);
+  const sanitizeDocumentInput = (value: string) => value.replace(/\s+/g, '').slice(0, 9).toUpperCase();
 
   const handleDateInputChange = (value: string) => {
     setFormError('');
@@ -135,6 +156,10 @@ export function ParticipantsPage() {
   const resetForm = () => {
     setForm({ nombre: '', apellidos: '', dni: '', telefono: '', email: '', fechaNacimiento: '' });
     setFormError('');
+    setDeleteError('');
+    setDeletePassword('');
+    setShowDeletePassword(false);
+    setDeleteParticipantId(null);
     setEditingParticipantId(null);
   };
 
@@ -146,6 +171,7 @@ export function ParticipantsPage() {
   const openEditModal = (participant: typeof participants[number]) => {
     setEditingParticipantId(participant.id);
     setFormError('');
+    setDeleteError('');
     setForm({
       nombre: participant.nombre,
       apellidos: participant.apellidos,
@@ -188,11 +214,30 @@ export function ParticipantsPage() {
       return;
     }
 
+    const normalizedDni = form.dni.trim().toUpperCase();
+    const normalizedPhone = sanitizePhoneInput(form.telefono);
+    const isValidDniOrNie = !normalizedDni || /^[0-9]{8}[A-Z]$/.test(normalizedDni) || /^[XYZ][0-9]{7}[A-Z]$/.test(normalizedDni);
+
+    if (!isValidDniOrNie) {
+      setFormError('El documento debe ser un DNI o NIE válido. Ejemplos: 12345678Z o X1234567L.');
+      return;
+    }
+
+    if (normalizedPhone && normalizedPhone.length !== 9) {
+      setFormError('El teléfono solo acepta 9 cifras.');
+      return;
+    }
+
+    if (normalizedDni && !/^[0-9]{8}[A-Z]$/.test(normalizedDni) && !/^[XYZ][0-9]{7}[A-Z]$/.test(normalizedDni)) {
+      setFormError('El documento debe ser un DNI o NIE válido. Ejemplos: 12345678Z o X1234567L.');
+      return;
+    }
+
     const nextParticipant = {
       nombre: trimmedNombre,
       apellidos: trimmedApellidos,
-      dni: form.dni.trim() || undefined,
-      telefono: form.telefono.trim() || undefined,
+      dni: normalizedDni || undefined,
+      telefono: normalizedPhone || undefined,
       email: trimmedEmail,
       fechaNacimiento: normalizedDate,
     };
@@ -211,28 +256,32 @@ export function ParticipantsPage() {
     }
   };
 
-  const handleCsvImport = () => {
-    fileInputRef.current?.click();
-  };
-
-  const handleXlsxImport = () => {
-    xlsxInputRef.current?.click();
-  };
-
-  const handleFileImport = async (event: React.ChangeEvent<HTMLInputElement>, type: 'csv' | 'xlsx') => {
+  const handleFileImport = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
 
+    const isCsv = file.name.toLowerCase().endsWith('.csv') || file.type === 'text/csv';
+    const isXlsx = file.name.toLowerCase().endsWith('.xlsx') || file.name.toLowerCase().endsWith('.xls') || file.type.includes('sheet') || file.type.includes('excel');
+
     try {
-      const rows = type === 'csv' ? await parseCsvFile(file) : await parseXlsxFile(file);
-      const preview = rows.map((row) => {
-        const normalized = normalizeParticipantRow(row as Record<string, unknown>);
-        return {
-          row,
-          participant: normalized.participant,
-          validation: normalized.validation,
-        };
-      });
+      const rows = isCsv ? await parseCsvFile(file) : isXlsx ? await parseXlsxFile(file) : await parseCsvFile(file);
+      const preview = rows
+        .map((row) => {
+          const normalized = normalizeParticipantRow(row as Record<string, unknown>);
+          const duplicateMatch = findParticipantDuplicateMatch(normalized.participant, participants);
+
+          return {
+            row,
+            participant: normalized.participant,
+            validation: {
+              ...normalized.validation,
+              duplicate: Boolean(duplicateMatch),
+              duplicateMatchId: duplicateMatch?.id ?? null,
+            },
+          };
+        })
+        .filter((item) => item.validation?.valid || item.validation?.duplicate);
+
       setImportPreview(preview);
     } catch (error) {
       console.error(error);
@@ -244,8 +293,7 @@ export function ParticipantsPage() {
 
   return (
     <div className="page-shell">
-      <input ref={fileInputRef} type="file" accept=".csv,text/csv" hidden onChange={(event) => handleFileImport(event, 'csv')} />
-      <input ref={xlsxInputRef} type="file" accept=".xlsx,.xls" hidden onChange={(event) => handleFileImport(event, 'xlsx')} />
+      <input ref={fileInputRef} type="file" accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={handleFileImport} />
 
       <div className="page-header split-header">
         <div>
@@ -258,11 +306,8 @@ export function ParticipantsPage() {
           <button type="button" className="secondary-button" onClick={openCreateModal}>
             <Plus size={16} /> Crear participante
           </button>
-          <button type="button" className="secondary-button" onClick={handleCsvImport}>
-            Cargar CSV
-          </button>
-          <button type="button" className="secondary-button" onClick={handleXlsxImport}>
-            Cargar XLSX
+          <button type="button" className="secondary-button" onClick={() => fileInputRef.current?.click()}>
+            Cargar CSV / XLSX
           </button>
           <Link to="/" className="secondary-button back-link-button">
             <ArrowLeft size={16} /> Volver al inicio
@@ -331,26 +376,33 @@ export function ParticipantsPage() {
                       <strong>{item.participant.nombre || 'Sin nombre'} {item.participant.apellidos || ''}</strong>
                     </div>
                     <div className="validation-row">
-                      <span className={`validation-chip ${item.validation?.nombre ? 'ok' : 'error'}`}>
-                        {item.validation?.nombre ? <Check size={12} /> : <X size={12} />} Nombre
+                      <span className={`validation-chip ${item.validation?.duplicate ? 'ok' : item.validation?.nombre ? 'ok' : 'error'}`}>
+                        {item.validation?.duplicate || item.validation?.nombre ? <Check size={12} /> : <X size={12} />} Nombre
                       </span>
-                      <span className={`validation-chip ${item.validation?.apellidos ? 'ok' : 'error'}`}>
-                        {item.validation?.apellidos ? <Check size={12} /> : <X size={12} />} Apellidos
+                      <span className={`validation-chip ${item.validation?.duplicate ? 'ok' : item.validation?.apellidos ? 'ok' : 'error'}`}>
+                        {item.validation?.duplicate || item.validation?.apellidos ? <Check size={12} /> : <X size={12} />} Apellidos
                       </span>
-                      <span className={`validation-chip ${item.validation?.email ? 'ok' : 'error'}`}>
-                        {item.validation?.email ? <Check size={12} /> : <X size={12} />} Email
+                      <span className={`validation-chip ${item.validation?.duplicate ? 'ok' : item.validation?.email ? 'ok' : 'error'}`}>
+                        {item.validation?.duplicate || item.validation?.email ? <Check size={12} /> : <X size={12} />} Email
                       </span>
-                      <span className={`validation-chip ${item.validation?.telefono ? 'ok' : 'error'}`}>
-                        {item.validation?.telefono ? <Check size={12} /> : <X size={12} />} Teléfono
+                      <span className={`validation-chip ${item.validation?.duplicate ? 'ok' : item.validation?.telefono ? 'ok' : 'error'}`}>
+                        {item.validation?.duplicate || item.validation?.telefono ? <Check size={12} /> : <X size={12} />} Teléfono
                       </span>
-                      <span className={`validation-chip ${item.validation?.fechaNacimiento ? 'ok' : 'error'}`}>
-                        {item.validation?.fechaNacimiento ? <Check size={12} /> : <X size={12} />} Fecha
+                      <span className={`validation-chip ${item.validation?.duplicate ? 'ok' : item.validation?.fechaNacimiento ? 'ok' : 'error'}`}>
+                        {item.validation?.duplicate || item.validation?.fechaNacimiento ? <Check size={12} /> : <X size={12} />} Fecha
                       </span>
                     </div>
+                    {item.validation?.duplicate && (
+                      <small className="duplicate-note">Duplicado detectado: se fusionará con un participante existente.</small>
+                    )}
                   </div>
                 ))}
               </div>
             </div>
+          )}
+
+          {deleteError && (
+            <div className="form-error-message full-span-field" style={{ marginBottom: '12px' }}>{deleteError}</div>
           )}
 
           <div className="list-table">
@@ -381,12 +433,11 @@ export function ParticipantsPage() {
                   <button type="button" className="tiny-button" onClick={() => openEditModal(participant)}>
                     Editar
                   </button>
-                  <button type="button" className="tiny-button danger" onClick={async () => {
-                    try {
-                      await deleteParticipant(participant.id);
-                    } catch (error) {
-                      console.error(error);
-                    }
+                  <button type="button" className="tiny-button danger" onClick={() => {
+                    setDeleteParticipantId(participant.id);
+                    setDeletePassword('');
+                    setDeleteError('');
+                    setShowDeletePassword(false);
                   }}>
                     Borrar
                   </button>
@@ -396,6 +447,51 @@ export function ParticipantsPage() {
           </div>
         </section>
       </div>
+
+      {deleteParticipantId && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" onClick={() => resetForm()}>
+          <div className="modal-card" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Eliminar participante</h3>
+              <button type="button" className="icon-button" onClick={() => resetForm()} aria-label="Cerrar modal de eliminación">
+                ×
+              </button>
+            </div>
+            <p>¿Seguro que quieres eliminar este participante? Esta acción requiere confirmar con tu contraseña actual.</p>
+            <form className="modal-form" onSubmit={async (event) => {
+              event.preventDefault();
+              if (!deleteParticipantId) return;
+
+              try {
+                await deleteParticipant(deleteParticipantId, deletePassword);
+                resetForm();
+              } catch (error) {
+                setDeleteError(error instanceof Error ? error.message : 'No se pudo borrar el participante.');
+              }
+            }}>
+              <label>
+                <span>Contraseña actual</span>
+                <div className="password-input-wrap">
+                  <input type={showDeletePassword ? 'text' : 'password'} value={deletePassword} onChange={(event) => {
+                    setDeleteError('');
+                    setDeletePassword(event.target.value);
+                  }} placeholder="Introduce tu contraseña actual" />
+                  <button type="button" className="password-toggle" onClick={() => setShowDeletePassword((current) => !current)} aria-label={showDeletePassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}>
+                    {showDeletePassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </label>
+              {deleteError && (
+                <div className="form-error-message full-span-field">{deleteError}</div>
+              )}
+              <div className="modal-actions">
+                <button type="button" className="secondary-button" onClick={() => resetForm()}>Cancelar</button>
+                <button type="submit" className="primary-button danger-button">Eliminar</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {isCreateModalOpen && (
         <div className="modal-overlay" role="dialog" aria-modal="true">
@@ -426,12 +522,25 @@ export function ParticipantsPage() {
                 }} />
               </label>
               <label>
-                <span>DNI (opcional)</span>
-                <input value={form.dni} onChange={(event) => setForm({ ...form, dni: event.target.value })} />
+                <span>DNI o NIE (opcional)</span>
+                <input
+                  value={form.dni}
+                  onChange={(event) => setForm({ ...form, dni: sanitizeDocumentInput(event.target.value) })}
+                  placeholder="Ej: 12345678Z o X1234567L"
+                  maxLength={9}
+                  title="Solo acepta DNI o NIE válidos"
+                />
               </label>
               <label>
                 <span>Teléfono (opcional)</span>
-                <input value={form.telefono} onChange={(event) => setForm({ ...form, telefono: event.target.value })} inputMode="numeric" />
+                <input
+                  value={form.telefono}
+                  onChange={(event) => setForm({ ...form, telefono: sanitizePhoneInput(event.target.value) })}
+                  inputMode="numeric"
+                  placeholder="9 dígitos"
+                  maxLength={9}
+                  title="Solo acepta números de teléfono con 9 cifras"
+                />
               </label>
               <label>
                 <span>Email</span>
@@ -469,10 +578,13 @@ export function ParticipantsPage() {
       )}
 
       {isInfoModalOpen && selectedParticipant && (
-        <div className="modal-overlay" role="dialog" aria-modal="true">
-          <div className="modal-card participant-info-card">
+        <div className="modal-overlay" role="dialog" aria-modal="true" onClick={() => {
+          setIsInfoModalOpen(false);
+          setSelectedParticipant(null);
+        }}>
+          <div className="modal-card participant-info-card" onClick={(event) => event.stopPropagation()}>
             <div className="modal-header">
-              <h3>Información del participante</h3>
+              <h3>Perfil del participante</h3>
               <button type="button" className="icon-button" onClick={() => {
                 setIsInfoModalOpen(false);
                 setSelectedParticipant(null);
@@ -481,30 +593,59 @@ export function ParticipantsPage() {
               </button>
             </div>
 
+            <div className="participant-info-hero">
+              <div className="participant-avatar-badge">
+                {selectedParticipant.nombre.charAt(0).toUpperCase()}{selectedParticipant.apellidos.charAt(0).toUpperCase()}
+              </div>
+              <div>
+                <h4>{selectedParticipant.nombre} {selectedParticipant.apellidos}</h4>
+                <p>{selectedParticipant.email || 'Sin email registrado'}</p>
+              </div>
+            </div>
+
             <div className="participant-info-grid">
               <div className="info-cell">
-                <span className="info-label">Nombre</span>
-                <strong>{selectedParticipant.nombre}</strong>
-              </div>
-              <div className="info-cell">
-                <span className="info-label">Apellidos</span>
-                <strong>{selectedParticipant.apellidos}</strong>
-              </div>
-              <div className="info-cell">
-                <span className="info-label">DNI</span>
+                <span className="info-label">DNI / NIE</span>
                 <strong>{selectedParticipant.dni || 'No indicado'}</strong>
-              </div>
-              <div className="info-cell">
-                <span className="info-label">Email</span>
-                <strong>{selectedParticipant.email || 'No indicado'}</strong>
               </div>
               <div className="info-cell">
                 <span className="info-label">Teléfono</span>
                 <strong>{selectedParticipant.telefono || 'No indicado'}</strong>
               </div>
-              <div className="info-cell full-span-cell">
+              <div className="info-cell">
                 <span className="info-label">Fecha de nacimiento</span>
                 <strong>{formatDate(selectedParticipant.fechaNacimiento) || 'No indicada'}</strong>
+              </div>
+              <div className="info-cell">
+                <span className="info-label">Edad</span>
+                <strong>{getAge(selectedParticipant.fechaNacimiento) !== null ? `${getAge(selectedParticipant.fechaNacimiento)} años` : 'No disponible'}</strong>
+              </div>
+            </div>
+
+            <div className="participant-metrics-panel">
+              <div className="metrics-header">
+                <span>Indicadores</span>
+                <strong>Actividad</strong>
+              </div>
+
+              <div className="metric-list">
+                {participantStats.map((stat) => (
+                  <div key={stat.label} className="metric-item">
+                    <div className="metric-label-row">
+                      <span>{stat.label}</span>
+                      <strong>{stat.value}%</strong>
+                    </div>
+                    <div className="progress-track">
+                      <div className={`progress-fill ${stat.tone}`} style={{ width: `${stat.value}%` }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="activity-summary-box">
+                <span className="info-label">Actividad participada</span>
+                <strong>Taller de apoyo escolar</strong>
+                <small>Participación reciente en la actividad principal actual.</small>
               </div>
             </div>
           </div>

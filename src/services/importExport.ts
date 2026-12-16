@@ -6,9 +6,9 @@ const fieldAliases = {
   nombre: ['nombre','first_name','first','firstName','name'],
   apellidos: ['apellidos','apellido','last_name','lastName','surname','family_name'],
   email: ['email','correo','mail'],
-  telefono: ['telefono','phone','mobile','movil','tel','tlf','telefono_movil'],
+  telefono: ['telefono','phone','mobile','movil','tel','tlf','telefono_movil','numero_telefono'],
   fechaNacimiento: ['fecha_nacimiento','fechaNacimiento','birthdate','birth_date','nacimiento','cumpleanos','fecha'],
-  dni: ['dni','documento','documento_identidad','nif','nie'],
+  dni: ['dni','dni_nie','documento','documento_identidad','nif','nie','documento_identidad_nie'],
 };
 
 const normalizeText = (value: unknown): string => {
@@ -72,12 +72,7 @@ const normalizePhone = (value: unknown): string => {
   return trimmed.length >= 9 ? trimmed.slice(-9) : '';
 };
 
-const normalizeDni = (value: unknown): string => {
-  const raw = normalizeText(value);
-  if (!raw) return '';
-  const cleaned = raw.replace(/\s+/g, '').toUpperCase();
-  return cleaned;
-};
+const normalizeDni = (value: unknown): string => normalizeDocumentId(value);
 
 const toDisplayName = (value: string): string => {
   if (!value) return '';
@@ -101,8 +96,29 @@ const isValidEmail = (value: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.te
 const isValidPhone = (value: string): boolean => /^\d{9}$/.test(value);
 
 const isValidDni = (value: string): boolean => /^[0-9]{8}[A-Z]$/.test(value);
+const isValidNie = (value: string): boolean => /^[XYZ][0-9]{7}[A-Z]$/.test(value);
+const isValidDocumentId = (value: string): boolean => isValidDni(value) || isValidNie(value);
 
-const isValidParticipantDni = (value: string): boolean => !value || isValidDni(value);
+const normalizeDocumentId = (value: unknown): string => {
+  const raw = normalizeText(value);
+  if (!raw) return '';
+
+  const normalized = raw.replace(/\s+/g, '').toUpperCase();
+  if (!normalized) return '';
+
+  const firstChar = normalized.charAt(0);
+  if (/[XYZ]/.test(firstChar) && normalized.length === 9) {
+    return normalized;
+  }
+
+  if (/^\d{8}[A-Z]?$/.test(normalized) && normalized.length === 9) {
+    return normalized;
+  }
+
+  return normalized;
+};
+
+const isValidParticipantDni = (value: string): boolean => !value || isValidDocumentId(value);
 
 export function normalizeParticipantRow(row: Record<string, unknown>): { participant: Partial<Participant>; validation: ParticipantValidationStatus } {
   const nombre = toDisplayName(getNormalizedValue(row, fieldAliases.nombre));
@@ -129,7 +145,7 @@ export function normalizeParticipantRow(row: Record<string, unknown>): { partici
   };
 
   if (dni && !isValidParticipantDni(dni)) {
-    validation.issues.push('El DNI no tiene el formato válido.');
+    validation.issues.push('El documento debe ser un DNI o NIE válido (8 dígitos + letra, o X/Y/Z + 7 dígitos + letra).');
     validation.valid = false;
   }
 
@@ -197,4 +213,50 @@ export function detectDuplicateEmails(rows: ImportPreviewRow[], emailKey = 'emai
     memo.add(email);
     return false;
   });
+}
+
+export function findParticipantDuplicateMatch(participant: Partial<Participant>, existingParticipants: Participant[]): Participant | null {
+  const normalizedEmail = (participant.email ?? '').trim().toLowerCase();
+  const normalizedDni = (participant.dni ?? '').trim().toUpperCase();
+  const normalizedNombre = removeAccents((participant.nombre ?? '').trim().toLowerCase());
+  const normalizedApellidos = removeAccents((participant.apellidos ?? '').trim().toLowerCase());
+  const normalizedBirthDate = (participant.fechaNacimiento ?? '').trim();
+
+  let bestMatch: Participant | null = null;
+  let bestScore = 0;
+
+  for (const existing of existingParticipants) {
+    let score = 0;
+
+    if (normalizedEmail && existing.email && normalizedEmail === existing.email.trim().toLowerCase()) {
+      score += 60;
+    }
+
+    if (normalizedDni && existing.dni && normalizedDni === existing.dni.trim().toUpperCase()) {
+      score += 40;
+    }
+
+    const existingNombre = removeAccents((existing.nombre ?? '').trim().toLowerCase());
+    const existingApellidos = removeAccents((existing.apellidos ?? '').trim().toLowerCase());
+    const existingBirthDate = (existing.fechaNacimiento ?? '').trim();
+
+    if (normalizedNombre && existingNombre && normalizedNombre === existingNombre) {
+      score += 20;
+    }
+
+    if (normalizedApellidos && existingApellidos && normalizedApellidos === existingApellidos) {
+      score += 20;
+    }
+
+    if (normalizedBirthDate && existingBirthDate && normalizedBirthDate === existingBirthDate) {
+      score += 20;
+    }
+
+    if (score > bestScore) {
+      bestMatch = existing;
+      bestScore = score;
+    }
+  }
+
+  return bestScore >= 50 ? bestMatch : null;
 }

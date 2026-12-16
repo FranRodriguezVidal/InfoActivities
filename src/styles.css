@@ -447,6 +447,13 @@ a { color: inherit; text-decoration: none; }
   background: rgba(239, 68, 68, 0.1);
   color: #991b1b;
 }
+.duplicate-note {
+  margin-top: 8px;
+  display: block;
+  font-size: 0.75rem;
+  color: #166534;
+  font-weight: 700;
+}
 .list-table { display: flex; flex-direction: column; gap: 10px; }
 .list-table.admin-zone {
   background: rgba(254, 242, 242, 0.8);
@@ -1296,7 +1303,37 @@ button.secondary-button.back-link-button {
 /* Edad y mayoría de edad en el listado de participantes */
 .participant-age-info { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .participant-info-card {
-  width: min(100%, 540px);
+  width: min(90vw, 1200px);
+}
+.participant-info-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.08), rgba(168, 85, 247, 0.06));
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 18px;
+  padding: 16px 18px;
+  margin-bottom: 18px;
+}
+.participant-avatar-badge {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #1d4ed8, #7c3aed);
+  color: #fff;
+  font-weight: 800;
+  font-size: 1.1rem;
+  box-shadow: 0 12px 24px rgba(59, 130, 246, 0.18);
+}
+.participant-info-hero h4 {
+  margin: 0 0 4px;
+  font-size: 1.2rem;
+}
+.participant-info-hero p {
+  margin: 0;
+  color: var(--muted);
 }
 .participant-info-grid {
   display: grid;
@@ -1321,6 +1358,78 @@ button.secondary-button.back-link-button {
 }
 .full-span-cell {
   grid-column: 1 / -1;
+}
+.participant-metrics-panel {
+  margin-top: 20px;
+  background: linear-gradient(180deg, rgba(248, 250, 252, 0.9), rgba(255, 255, 255, 1));
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 18px;
+  padding: 16px 18px;
+}
+.metrics-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 800;
+}
+.metric-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.metric-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.metric-label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.95rem;
+}
+.progress-track {
+  height: 10px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  transition: width 0.2s ease;
+}
+.progress-fill.high {
+  background: linear-gradient(90deg, #16a34a, #4ade80);
+}
+.progress-fill.mid {
+  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+}
+.progress-fill.low {
+  background: linear-gradient(90deg, #ef4444, #f87171);
+}
+.activity-summary-box {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+.activity-summary-box strong {
+  font-size: 1.02rem;
+}
+.activity-summary-box small {
+  color: var(--muted);
 }
 .participant-actions {
   display: flex;
