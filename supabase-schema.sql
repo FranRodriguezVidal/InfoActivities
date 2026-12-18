@@ -35,9 +35,16 @@ create table if not exists public.activities (
   fecha_fin date,
   ubicacion text,
   plazas integer not null default 0 check (plazas >= 0),
+  cover_image text,
+  selected_participant_ids text[] not null default array[]::text[],
+  attendance_by_participant jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.activities add column if not exists cover_image text;
+alter table public.activities add column if not exists selected_participant_ids text[] not null default array[]::text[];
+alter table public.activities add column if not exists attendance_by_participant jsonb not null default '{}'::jsonb;
 
 create table if not exists public.activity_assignments (
   id uuid primary key default gen_random_uuid(),

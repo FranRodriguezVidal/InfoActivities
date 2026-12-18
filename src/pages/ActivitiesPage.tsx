@@ -26,6 +26,8 @@ export function ActivitiesPage() {
   const [editingActivityId, setEditingActivityId] = useState<string | null>(null);
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>('pending');
   const [currentPage, setCurrentPage] = useState(1);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string>('');
   const [form, setForm] = useState({
     nombre: '',
     descripcion: '',
@@ -122,7 +124,20 @@ export function ActivitiesPage() {
             <form
               onSubmit={(event) => {
                 event.preventDefault();
+                setFormError('');
+
                 if (!form.nombre.trim()) {
+                  setFormError('El nombre de la actividad es obligatorio.');
+                  return;
+                }
+
+                if (!form.fechaInicio) {
+                  setFormError('Selecciona una fecha de inicio.');
+                  return;
+                }
+
+                if (!form.ubicacion.trim()) {
+                  setFormError('La ubicación es obligatoria.');
                   return;
                 }
 
@@ -130,9 +145,7 @@ export function ActivitiesPage() {
                   nombre: form.nombre.trim(),
                   descripcion: form.descripcion.trim(),
                   fechaInicio: form.fechaInicio,
-                  fechaFin: editingActivityId
-                    ? activities.find((activity) => activity.id === editingActivityId)?.fechaFin ?? form.fechaInicio
-                    : form.fechaInicio,
+                  fechaFin: form.fechaInicio,
                   ubicacion: form.ubicacion.trim(),
                   plazas: Number(form.plazas) || 0,
                   coverImage: form.coverImage,
@@ -141,18 +154,32 @@ export function ActivitiesPage() {
                 if (editingActivityId) {
                   updateActivity(editingActivityId, activityChanges);
                   setSelectedActivityId(editingActivityId);
-                } else {
-                  const newActivity = createActivity({
-                    ...activityChanges,
-                    selectedParticipantIds: [],
-                    attendanceByParticipant: {},
-                  });
-                  setSelectedActivityId(newActivity.id);
+                  setForm({ nombre: '', descripcion: '', fechaInicio: '', ubicacion: '', plazas: '20', coverImage: '' });
+                  setEditingActivityId(null);
+                  setIsCreateModalOpen(false);
+                  return;
                 }
 
-                setForm({ nombre: '', descripcion: '', fechaInicio: '', ubicacion: '', plazas: '20', coverImage: '' });
-                setEditingActivityId(null);
-                setIsCreateModalOpen(false);
+                void (async () => {
+                  setIsSubmitting(true);
+
+                  try {
+                    const newActivity = await createActivity({
+                      ...activityChanges,
+                      selectedParticipantIds: [],
+                      attendanceByParticipant: {},
+                    });
+
+                    setSelectedActivityId(newActivity.id);
+                    setForm({ nombre: '', descripcion: '', fechaInicio: '', ubicacion: '', plazas: '20', coverImage: '' });
+                    setIsCreateModalOpen(false);
+                  } catch (error) {
+                    const message = error instanceof Error ? error.message : 'No se pudo crear la actividad.';
+                    setFormError(message);
+                  } finally {
+                    setIsSubmitting(false);
+                  }
+                })();
               }}
               className="form-grid compact"
             >
@@ -175,6 +202,18 @@ export function ActivitiesPage() {
               <label className="full-width">
                 <span>Imagen de portada</span>
                 <div className="image-upload-box">
+                  {form.coverImage ? (
+                    <>
+                      <img src={form.coverImage} alt="Previsualización de portada" className="cover-preview-image" />
+                      <button type="button" className="secondary-button cover-upload-button" onClick={() => coverInputRef.current?.click()}>
+                        Cambiar imagen
+                      </button>
+                    </>
+                  ) : (
+                    <div className="cover-upload-placeholder">
+                      <span>Ninguna imagen seleccionada</span>
+                    </div>
+                  )}
                   <input
                     ref={coverInputRef}
                     type="file"
@@ -194,21 +233,25 @@ export function ActivitiesPage() {
                       reader.readAsDataURL(file);
                     }}
                   />
-                  <button type="button" className="secondary-button" onClick={() => coverInputRef.current?.click()}>
-                    Elegir imagen
-                  </button>
                 </div>
               </label>
               <label className="full-width">
                 <span>Descripción</span>
                 <textarea value={form.descripcion} onChange={(event) => setForm({ ...form, descripcion: event.target.value })} rows={4} />
               </label>
+
+              {formError && <div className="form-error-message full-span-field">{formError}</div>}
+
               <div className="form-actions full-width">
                 <button type="button" className="secondary-button" onClick={() => { setIsCreateModalOpen(false); setEditingActivityId(null); }}>
                   Cancelar
                 </button>
-                <button type="submit" className="primary-button">
-                   {editingActivityId ? <><Pencil size={16} /> Guardar cambios</> : <><Plus size={16} /> Crear actividad</>}
+                <button type="submit" className="primary-button" disabled={isSubmitting}>
+                  {isSubmitting
+                    ? 'Creando actividad...'
+                    : editingActivityId
+                      ? <><Pencil size={16} /> Guardar cambios</>
+                      : <><Plus size={16} /> Crear actividad</>}
                 </button>
               </div>
             </form>
@@ -241,7 +284,7 @@ export function ActivitiesPage() {
               {currentPageActivities.map((activity) => (
                 <article
                   key={activity.id}
-                  className={`activity-card ${selectedActivity?.id === activity.id ? 'selected' : ''}`}
+                  className={`activity-card ${isActivityPast(activity.fechaInicio) ? 'completed' : 'pending'} ${selectedActivity?.id === activity.id ? 'selected' : ''}`}
                   onClick={() => setSelectedActivityId(activity.id)}
                 >
                   <div

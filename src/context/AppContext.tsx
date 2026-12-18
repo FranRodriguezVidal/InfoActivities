@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { Activity, ActivityAssignment, Participant, Profile, Role } from '../types';
+import type { Activity, ActivityAssignment, ActivityAttendanceStatus, Participant, Profile, Role } from '../types';
 import { bootstrapAdmin, demoModeEnabled, supabase, supabaseConfig } from '../config/supabase';
 import { extractFunctionErrorMessage } from '../lib/functionErrors';
 
@@ -134,7 +134,7 @@ interface AppContextValue {
   createParticipant: (participant: Omit<Participant, 'id' | 'createdAt' | 'updatedAt'>) => Promise<Participant>;
   updateParticipant: (participantId: string, changes: Partial<Participant>) => Promise<Participant>;
   deleteParticipant: (participantId: string, currentPassword: string) => Promise<void>;
-  createActivity: (activity: Omit<Activity, 'id' | 'createdAt' | 'updatedAt'>) => Activity;
+  createActivity: (activity: Omit<Activity, 'id' | 'createdAt' | 'updatedAt'>) => Promise<Activity>;
   updateActivity: (activityId: string, changes: Partial<Activity>) => Activity;
   deleteActivity: (activityId: string) => void;
   assignActivityToGuest: (activityId: string, userId: string) => void;
@@ -173,6 +173,36 @@ function mapParticipantFromSupabase(participantData: any): Participant {
     fechaNacimiento: participantData.fecha_nacimiento ? String(participantData.fecha_nacimiento).slice(0, 10) : undefined,
     createdAt: participantData.created_at ?? new Date().toISOString(),
     updatedAt: participantData.updated_at ?? participantData.created_at ?? new Date().toISOString(),
+  };
+}
+
+function mapActivityFromSupabase(activityData: any): Activity {
+  const selectedParticipantIds = Array.isArray(activityData.selected_participant_ids)
+    ? activityData.selected_participant_ids.filter((id: unknown) => typeof id === 'string')
+    : [];
+
+  const attendanceByParticipant: Record<string, ActivityAttendanceStatus> = {};
+  if (activityData.attendance_by_participant && typeof activityData.attendance_by_participant === 'object') {
+    for (const [participantId, value] of Object.entries(activityData.attendance_by_participant as Record<string, unknown>)) {
+      if (typeof participantId === 'string' && (value === 'pending' || value === 'attended' || value === 'absent')) {
+        attendanceByParticipant[participantId] = value;
+      }
+    }
+  }
+
+  return {
+    id: activityData.id,
+    nombre: String(activityData.nombre ?? '').trim() || 'Sin nombre',
+    descripcion: String(activityData.descripcion ?? '').trim(),
+    fechaInicio: activityData.fecha_inicio ? String(activityData.fecha_inicio).slice(0, 10) : '',
+    fechaFin: activityData.fecha_fin ? String(activityData.fecha_fin).slice(0, 10) : (activityData.fecha_inicio ? String(activityData.fecha_inicio).slice(0, 10) : ''),
+    ubicacion: String(activityData.ubicacion ?? '').trim(),
+    plazas: Number(activityData.plazas ?? 0),
+    coverImage: activityData.cover_image ?? '',
+    selectedParticipantIds,
+    attendanceByParticipant,
+    createdAt: activityData.created_at ?? new Date().toISOString(),
+    updatedAt: activityData.updated_at ?? activityData.created_at ?? new Date().toISOString(),
   };
 }
 
@@ -221,6 +251,23 @@ async function loadParticipantsFromSupabase(): Promise<Participant[]> {
   }
 
   return (data ?? []).map(mapParticipantFromSupabase);
+}
+
+async function loadActivitiesFromSupabase(): Promise<Activity[]> {
+  if (!supabase || !supabaseConfig.isConfigured) {
+    return [];
+  }
+
+  const { data, error } = await supabase
+    .from('activities')
+    .select('*')
+    .order('fecha_inicio', { ascending: false });
+
+  if (error) {
+    throw new Error(error.message || 'No se pudieron cargar las actividades de Supabase.');
+  }
+
+  return (data ?? []).map(mapActivityFromSupabase);
 }
 
 async function verifyAdminPassword(adminPassword: string, currentAdminEmail?: string): Promise<boolean> {
@@ -498,12 +545,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
             setLoading(false);
 
             try {
-              const [nextProfiles, nextParticipants] = await Promise.all([
+              const [nextProfiles, nextParticipants, nextActivities] = await Promise.all([
                 loadProfilesFromSupabase(),
                 loadParticipantsFromSupabase(),
+                loadActivitiesFromSupabase(),
               ]);
               setProfiles(nextProfiles);
               setParticipants(nextParticipants);
+              setActivities(nextActivities);
             } catch {
               // Se mantiene la sesión aunque la carga de perfiles falle temporalmente.
             }
@@ -589,12 +638,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        const [nextProfiles, nextParticipants] = await Promise.all([
+        const [nextProfiles, nextParticipants, nextActivities] = await Promise.all([
           loadProfilesFromSupabase(),
           loadParticipantsFromSupabase(),
+          loadActivitiesFromSupabase(),
         ]);
         setProfiles(nextProfiles);
         setParticipants(nextParticipants);
+        setActivities(nextActivities);
       } catch {
         // La sesión entra igualmente; la sincronización de perfiles se reintenta más adelante.
       }
@@ -1251,7 +1302,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setParticipants((current) => current.filter((participant) => participant.id !== participantId));
   }, [user]);
 
-  const createActivity = useCallback((payload: Omit<Activity, 'id' | 'createdAt' | 'updatedAt'>) => {
+  const createActivity = useCallback(async (payload: Omit<Activity, 'id' | 'createdAt' | 'updatedAt'>) => {
+    if (supabase && supabaseConfig.isConfigured) {
+      const normalizedPayload = {
+        nombre: payload.nombre.trim(),
+        descripcion: payload.descripcion?.trim() || null,
+        fecha_inicio: payload.fechaInicio || null,
+        fecha_fin: payload.fechaFin || payload.fechaInicio || null,
+        ubicacion: payload.ubicacion?.trim() || null,
+        plazas: Number(payload.plazas ?? 0),
+        cover_image: payload.coverImage?.trim() || null,
+        selected_participant_ids: Array.isArray(payload.selectedParticipantIds) ? payload.selectedParticipantIds : [],
+        attendance_by_participant: payload.attendanceByParticipant && typeof payload.attendanceByParticipant === 'object'
+          ? payload.attendanceByParticipant
+          : {},
+      };
+
+      const { data, error } = await supabase
+        .from('activities')
+        .insert(normalizedPayload)
+        .select('*')
+        .single();
+
+      if (error) {
+        throw new Error(error.message || 'No se pudo crear la actividad en Supabase.');
+      }
+
+      const nextActivity = mapActivityFromSupabase(data);
+      setActivities((current) => [nextActivity, ...current]);
+      return nextActivity;
+    }
+
     const record: Activity = {
       id: `activity-${Date.now()}`,
       ...payload,
