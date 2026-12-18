@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { ArrowLeft, BarChart3, CalendarDays, MapPin, Plus } from 'lucide-react';
+import { ArrowLeft, BarChart3, CalendarDays, MapPin, Plus, Pencil, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 import { formatDate } from '../utils/format';
@@ -20,9 +20,10 @@ function isActivityPast(activityDate: string) {
 }
 
 export function ActivitiesPage() {
-  const { activities, createActivity } = useAppContext();
+  const { activities, createActivity, updateActivity, deleteActivity } = useAppContext();
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(activities[0]?.id ?? null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [editingActivityId, setEditingActivityId] = useState<string | null>(null);
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>('pending');
   const [currentPage, setCurrentPage] = useState(1);
   const [form, setForm] = useState({
@@ -34,6 +35,25 @@ export function ActivitiesPage() {
     coverImage: '',
   });
   const coverInputRef = useRef<HTMLInputElement | null>(null);
+
+  const openCreateModal = () => {
+    setEditingActivityId(null);
+    setForm({ nombre: '', descripcion: '', fechaInicio: '', ubicacion: '', plazas: '20', coverImage: '' });
+    setIsCreateModalOpen(true);
+  };
+
+  const openEditModal = (activity: (typeof activities)[number]) => {
+    setEditingActivityId(activity.id);
+    setForm({
+      nombre: activity.nombre,
+      descripcion: activity.descripcion,
+      fechaInicio: activity.fechaInicio,
+      ubicacion: activity.ubicacion,
+      plazas: String(activity.plazas),
+      coverImage: activity.coverImage ?? '',
+    });
+    setIsCreateModalOpen(true);
+  };
   const pageSize = 3;
 
   const filteredActivities = useMemo(() => {
@@ -77,7 +97,7 @@ export function ActivitiesPage() {
           <button type="button" className="secondary-button" onClick={() => undefined}>
             <BarChart3 size={16} /> Estadísticas
           </button>
-          <button type="button" className="primary-button" onClick={() => setIsCreateModalOpen(true)}>
+          <button type="button" className="primary-button" onClick={openCreateModal}>
             <Plus size={16} /> Crear actividad
           </button>
           <Link to="/" className="secondary-button back-link-button">
@@ -87,14 +107,14 @@ export function ActivitiesPage() {
       </div>
 
       {isCreateModalOpen && (
-        <div className="modal-overlay" onClick={() => setIsCreateModalOpen(false)}>
+        <div className="modal-overlay" onClick={() => { setIsCreateModalOpen(false); setEditingActivityId(null); }}>
           <div className="modal-card wide-modal" onClick={(event) => event.stopPropagation()}>
             <div className="modal-header">
               <div>
-                <p className="eyebrow">Nueva actividad</p>
-                <h3>Crear actividad</h3>
+                <p className="eyebrow">{editingActivityId ? 'Editar actividad' : 'Nueva actividad'}</p>
+                <h3>{editingActivityId ? 'Editar actividad' : 'Crear actividad'}</h3>
               </div>
-              <button type="button" className="icon-button" onClick={() => setIsCreateModalOpen(false)} aria-label="Cerrar modal">
+              <button type="button" className="icon-button" onClick={() => { setIsCreateModalOpen(false); setEditingActivityId(null); }} aria-label="Cerrar modal">
                 ×
               </button>
             </div>
@@ -106,20 +126,32 @@ export function ActivitiesPage() {
                   return;
                 }
 
-                const newActivity = createActivity({
+                const activityChanges = {
                   nombre: form.nombre.trim(),
                   descripcion: form.descripcion.trim(),
                   fechaInicio: form.fechaInicio,
-                  fechaFin: form.fechaInicio,
+                  fechaFin: editingActivityId
+                    ? activities.find((activity) => activity.id === editingActivityId)?.fechaFin ?? form.fechaInicio
+                    : form.fechaInicio,
                   ubicacion: form.ubicacion.trim(),
                   plazas: Number(form.plazas) || 0,
                   coverImage: form.coverImage,
-                  selectedParticipantIds: [],
-                  attendanceByParticipant: {},
-                });
+                };
 
-                setSelectedActivityId(newActivity.id);
+                if (editingActivityId) {
+                  updateActivity(editingActivityId, activityChanges);
+                  setSelectedActivityId(editingActivityId);
+                } else {
+                  const newActivity = createActivity({
+                    ...activityChanges,
+                    selectedParticipantIds: [],
+                    attendanceByParticipant: {},
+                  });
+                  setSelectedActivityId(newActivity.id);
+                }
+
                 setForm({ nombre: '', descripcion: '', fechaInicio: '', ubicacion: '', plazas: '20', coverImage: '' });
+                setEditingActivityId(null);
                 setIsCreateModalOpen(false);
               }}
               className="form-grid compact"
@@ -172,11 +204,11 @@ export function ActivitiesPage() {
                 <textarea value={form.descripcion} onChange={(event) => setForm({ ...form, descripcion: event.target.value })} rows={4} />
               </label>
               <div className="form-actions full-width">
-                <button type="button" className="secondary-button" onClick={() => setIsCreateModalOpen(false)}>
+                <button type="button" className="secondary-button" onClick={() => { setIsCreateModalOpen(false); setEditingActivityId(null); }}>
                   Cancelar
                 </button>
                 <button type="submit" className="primary-button">
-                  <Plus size={16} /> Crear actividad
+                   {editingActivityId ? <><Pencil size={16} /> Guardar cambios</> : <><Plus size={16} /> Crear actividad</>}
                 </button>
               </div>
             </form>
@@ -238,18 +270,32 @@ export function ActivitiesPage() {
                       </span>
                     </div>
 
-                    <div className="activity-card-footer">
-                      <button
-                        type="button"
-                        className="secondary-button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          setSelectedActivityId(activity.id);
-                        }}
-                      >
-                        Más info
-                      </button>
-                    </div>
+                    {selectedActivity?.id === activity.id && (
+                      <div className="activity-card-footer" onClick={(event) => event.stopPropagation()}>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={() => openEditModal(activity)}
+                        >
+                          <Pencil size={15} /> Editar
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={() => {
+                            const confirmed = window.confirm(`¿Seguro que quieres eliminar la actividad «${activity.nombre}»? Esta acción no se puede deshacer.`);
+                            if (!confirmed) return;
+                            deleteActivity(activity.id);
+                            setSelectedActivityId((currentId) => {
+                              if (currentId !== activity.id) return currentId;
+                              return activities.find((item) => item.id !== activity.id)?.id ?? null;
+                            });
+                          }}
+                        >
+                          <Trash2 size={15} /> Eliminar
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </article>
               ))}
