@@ -306,11 +306,11 @@ export function ParticipantsPage() {
           <button type="button" className="secondary-button" onClick={() => alert('Estadísticas en construcción')}>
             <BarChart3 size={16} /> Estadísticas
           </button>
-          <button type="button" className="primary-button danger-button" onClick={openCreateModal}>
-            <Plus size={16} /> Crear participante
-          </button>
           <button type="button" className="secondary-button" onClick={() => fileInputRef.current?.click()}>
             Cargar CSV / XLSX
+          </button>
+          <button type="button" className="primary-button danger-button" onClick={openCreateModal}>
+            <Plus size={16} /> Crear participante
           </button>
           <Link to="/" className="secondary-button back-link-button">
             <ArrowLeft size={16} /> Volver al inicio

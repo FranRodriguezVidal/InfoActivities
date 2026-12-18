@@ -176,18 +176,17 @@ export function AccountsPage() {
         <section className="panel-block">
           <div className="block-header">
             <strong>Usuarios registrados</strong>
-          </div>
-
-          <div className="account-tabs" aria-label="Filtros de usuarios">
-            <button type="button" className={accountTab === 'all' ? 'account-tab active' : 'account-tab'} onClick={() => handleTabChange('all')}>
-              Todos
-            </button>
-            <button type="button" className={accountTab === 'admin' ? 'account-tab active admin-tab' : 'account-tab admin-tab'} onClick={() => handleTabChange('admin')}>
-              Administradores
-            </button>
-            <button type="button" className={accountTab === 'regular' ? 'account-tab active' : 'account-tab'} onClick={() => handleTabChange('regular')}>
-              Voluntarios
-            </button>
+            <div className="account-tabs" aria-label="Filtros de usuarios">
+              <button type="button" className={accountTab === 'all' ? 'account-tab active' : 'account-tab'} onClick={() => handleTabChange('all')}>
+                Todos
+              </button>
+              <button type="button" className={accountTab === 'admin' ? 'account-tab active admin-tab' : 'account-tab admin-tab'} onClick={() => handleTabChange('admin')}>
+                Administradores
+              </button>
+              <button type="button" className={accountTab === 'regular' ? 'account-tab active' : 'account-tab'} onClick={() => handleTabChange('regular')}>
+                Voluntarios
+              </button>
+            </div>
           </div>
 
           {accountTab === 'admin' && (
