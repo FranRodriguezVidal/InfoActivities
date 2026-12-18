@@ -1,4 +1,4 @@
-import { BriefcaseBusiness, FileSpreadsheet, FolderKanban, Settings, ShieldCheck, Users } from 'lucide-react';
+import { BriefcaseBusiness, FileText, FolderKanban, Settings, ShieldCheck, Users } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 

@@ -8,6 +8,7 @@ export function AccountsPage() {
   const { profiles, createAccount, updateProfileByAdmin, deleteProfileByAdmin } = useAppContext();
   const [form, setForm] = useState({ fullName: '', lastName: '', email: '', password: '', role: 'volunteer' as Role, active: true });
   const [search, setSearch] = useState('');
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [accountTab, setAccountTab] = useState<'all' | 'admin' | 'regular'>('all');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({ fullName: '', lastName: '', email: '', password: '', role: 'volunteer' as Role, active: true, adminPassword: '' });
