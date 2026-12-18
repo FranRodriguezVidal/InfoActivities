@@ -11,7 +11,7 @@ export function Sidebar() {
     { to: '/', label: 'Inicio', icon: FolderKanban },
     { to: '/participants', label: 'Participantes', icon: Users },
     { to: '/activities', label: 'Actividades', icon: BriefcaseBusiness },
-    { to: '/import-export', label: 'Importar / Exportar', icon: FileSpreadsheet },
+    { to: '/import-export', label: 'Importar / Exportar', icon: FileText },
   ];
 
   if (user.role === 'admin') {

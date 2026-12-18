@@ -162,69 +162,17 @@ export function AccountsPage() {
         <div>
           <h2>Gestión de cuentas</h2>
         </div>
-        <Link to="/" className="secondary-button back-link-button">
-          <ArrowLeft size={16} /> Volver al inicio
-        </Link>
+        <div className="button-group">
+          <button type="button" className="primary-button" onClick={() => setIsCreateModalOpen(true)}>
+            <UserPlus size={16} /> Crear usuario
+          </button>
+          <Link to="/" className="secondary-button back-link-button">
+            <ArrowLeft size={16} /> Volver al inicio
+          </Link>
+        </div>
       </div>
 
-      <div className="content-grid two-columns">
-        <section className="panel-block">
-          <div className="block-header">
-            <strong><UserPlus size={16} /> Crear usuario</strong>
-          </div>
-          <form onSubmit={handleSubmit} className="form-grid compact">
-            <label>
-              <span>Nombre</span>
-              <input value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} />
-            </label>
-            <label>
-              <span>Apellidos</span>
-              <input value={form.lastName} onChange={(event) => setForm({ ...form, lastName: event.target.value })} />
-            </label>
-            <label>
-              <span>Correo electrónico</span>
-              <input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
-            </label>
-            <label>
-              <span>Contraseña inicial</span>
-              <div className="password-input-wrap">
-                <input type={showCreatePassword ? 'text' : 'password'} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />
-                <button type="button" className="password-toggle" onClick={() => setShowCreatePassword((current) => !current)} aria-label={showCreatePassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}>
-                  {showCreatePassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                </button>
-              </div>
-            </label>
-            <label className="role-toggle-field">
-              <span>Tipo de usuario</span>
-              <div className="role-select-wrap">
-                <select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value as Role })}>
-                  <option value="admin">Administrador</option>
-                  <option value="volunteer">Voluntario</option>
-                  <option value="guest">Voluntario invitado</option>
-                </select>
-
-                <label className="switch-field">
-                  <input type="checkbox" checked={form.active} onChange={(event) => setForm({ ...form, active: event.target.checked })} />
-                  <span className="switch-track" aria-hidden="true">
-                    <span className="switch-thumb" />
-                  </span>
-                  <span className="switch-label">{form.active ? 'Activa' : 'Inactiva'}</span>
-                </label>
-              </div>
-            </label>
-            <div className="form-submit-shell">
-              <button type="submit" className="primary-button full-width-button">Crear cuenta</button>
-              {(error || success) && (
-                <div className="form-status-block">
-                  <span className="form-status-label">Resultado</span>
-                  {error && <div className="error-box">{error}</div>}
-                  {success && <div className="success-box">{success}</div>}
-                </div>
-              )}
-            </div>
-          </form>
-        </section>
-
+      <div className="content-grid one-column">
         <section className="panel-block">
           <div className="block-header">
             <strong>Usuarios registrados</strong>
@@ -300,6 +248,75 @@ export function AccountsPage() {
           )}
         </section>
       </div>
+
+      {isCreateModalOpen && (
+        <div className="modal-overlay" onClick={() => setIsCreateModalOpen(false)}>
+          <div className="modal-card full-screen-modal" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <p className="eyebrow">Nueva cuenta</p>
+                <h3>Crear usuario</h3>
+              </div>
+              <button type="button" className="icon-button" onClick={() => setIsCreateModalOpen(false)}>×</button>
+            </div>
+
+            <form onSubmit={(event) => {
+              void handleSubmit(event);
+              if (!error) {
+                setIsCreateModalOpen(false);
+              }
+            }} className="modal-form">
+              <div className="two-column-form">
+                <label>
+                  <span>Nombre</span>
+                  <input value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} />
+                </label>
+                <label>
+                  <span>Apellidos</span>
+                  <input value={form.lastName} onChange={(event) => setForm({ ...form, lastName: event.target.value })} />
+                </label>
+                <label>
+                  <span>Correo electrónico</span>
+                  <input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
+                </label>
+                <label>
+                  <span>Contraseña inicial</span>
+                  <div className="password-input-wrap">
+                    <input type={showCreatePassword ? 'text' : 'password'} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />
+                    <button type="button" className="password-toggle" onClick={() => setShowCreatePassword((current) => !current)} aria-label={showCreatePassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}>
+                      {showCreatePassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                </label>
+                <label>
+                  <span>Tipo de usuario</span>
+                  <select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value as Role })}>
+                    <option value="admin">Administrador</option>
+                    <option value="volunteer">Voluntario</option>
+                    <option value="guest">Voluntario invitado</option>
+                  </select>
+                </label>
+                <label className="checkbox-row">
+                  <input type="checkbox" checked={form.active} onChange={(event) => setForm({ ...form, active: event.target.checked })} />
+                  <span>Cuenta activa</span>
+                </label>
+              </div>
+
+              {(error || success) && (
+                <div className="form-status-block">
+                  {error && <div className="error-box">{error}</div>}
+                  {success && <div className="success-box">{success}</div>}
+                </div>
+              )}
+
+              <div className="modal-actions">
+                <button type="button" className="secondary-button" onClick={() => setIsCreateModalOpen(false)}>Cancelar</button>
+                <button type="submit" className="primary-button">Crear cuenta</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {editingId && (
         <div className="modal-overlay" onClick={resetEdit}>
