@@ -76,6 +76,11 @@ const defaultActivities: Activity[] = [
     fechaFin: '2026-02-10',
     ubicacion: 'Sede FESORCAM',
     plazas: 20,
+    coverImage: '',
+    selectedParticipantIds: ['participant-1'],
+    attendanceByParticipant: {
+      'participant-1': 'attended',
+    },
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   },
@@ -87,6 +92,11 @@ const defaultActivities: Activity[] = [
     fechaFin: '2026-03-14',
     ubicacion: 'Auditorio local',
     plazas: 15,
+    coverImage: '',
+    selectedParticipantIds: ['participant-2'],
+    attendanceByParticipant: {
+      'participant-2': 'pending',
+    },
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   },
@@ -121,11 +131,11 @@ interface AppContextValue {
   createAccount: (payload: { email: string; fullName: string; lastName?: string; role: Role; password: string; active?: boolean }) => Promise<void>;
   updateProfileByAdmin: (payload: { id: string; fullName: string; lastName?: string; email: string; role: Role; active: boolean; password?: string; adminPassword: string }) => Promise<void>;
   deleteProfileByAdmin: (payload: { profileId: string; adminPassword: string }) => Promise<void>;
-  createParticipant: (participant: Omit<Participant, 'id' | 'createdAt' | 'updatedAt'>) => void;
-  updateParticipant: (participantId: string, changes: Partial<Participant>) => void;
+  createParticipant: (participant: Omit<Participant, 'id' | 'createdAt' | 'updatedAt'>) => Promise<Participant>;
+  updateParticipant: (participantId: string, changes: Partial<Participant>) => Promise<Participant>;
   deleteParticipant: (participantId: string, currentPassword: string) => Promise<void>;
-  createActivity: (activity: Omit<Activity, 'id' | 'createdAt' | 'updatedAt'>) => void;
-  updateActivity: (activityId: string, changes: Partial<Activity>) => void;
+  createActivity: (activity: Omit<Activity, 'id' | 'createdAt' | 'updatedAt'>) => Activity;
+  updateActivity: (activityId: string, changes: Partial<Activity>) => Activity;
   deleteActivity: (activityId: string) => void;
   assignActivityToGuest: (activityId: string, userId: string) => void;
 }
@@ -1149,7 +1159,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       const nextParticipant = mapParticipantFromSupabase(data);
       setParticipants((current) => [nextParticipant, ...current]);
-      return;
+      return nextParticipant;
     }
 
     const record: Participant = {
@@ -1159,6 +1169,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updatedAt: new Date().toISOString(),
     };
     setParticipants((current) => [record, ...current]);
+    return record;
   }, []);
 
   const updateParticipant = useCallback(async (participantId: string, changes: Partial<Participant>) => {
@@ -1186,8 +1197,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       const nextParticipant = mapParticipantFromSupabase(data);
       setParticipants((current) => current.map((participant) => participant.id === participantId ? nextParticipant : participant));
-      return;
+      return nextParticipant;
     }
+
+    const nextParticipant = {
+      ...participants.find((participant) => participant.id === participantId),
+      ...changes,
+      updatedAt: new Date().toISOString(),
+    } as Participant;
 
     setParticipants((current) =>
       current.map((participant) =>
@@ -1196,7 +1213,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           : participant,
       ),
     );
-  }, []);
+    return nextParticipant;
+  }, [participants]);
 
   const deleteParticipant = useCallback(async (participantId: string, currentPassword: string) => {
     if (!currentPassword || !currentPassword.trim()) {
@@ -1240,10 +1258,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
+
     setActivities((current) => [record, ...current]);
+    return record;
   }, []);
 
   const updateActivity = useCallback((activityId: string, changes: Partial<Activity>) => {
+    const nextActivity = {
+      ...activities.find((activity) => activity.id === activityId),
+      ...changes,
+      updatedAt: new Date().toISOString(),
+    } as Activity;
+
     setActivities((current) =>
       current.map((activity) =>
         activity.id === activityId
@@ -1251,8 +1277,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           : activity,
       ),
     );
-  }, []);
-
+    return nextActivity;
+  }, [activities]);
   const deleteActivity = useCallback((activityId: string) => {
     setActivities((current) => current.filter((activity) => activity.id !== activityId));
     setAssignments((current) => current.filter((assignment) => assignment.activityId !== activityId));

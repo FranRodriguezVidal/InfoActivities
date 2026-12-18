@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { ArrowDownAZ, ArrowLeft, ArrowUpAZ, BarChart3, Check, Eye, EyeOff, Mail, Minus, Plus, Search, X } from 'lucide-react';
+import { ArrowDownUp, ArrowLeft, ArrowUpAZ, BarChart3, Check, Eye, EyeOff, Mail, Minus, Plus, Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 import { findParticipantDuplicateMatch, normalizeParticipantRow, parseCsvFile, parseXlsxFile } from '../services/importExport';
@@ -306,7 +306,7 @@ export function ParticipantsPage() {
           <button type="button" className="secondary-button" onClick={() => alert('Estadísticas en construcción')}>
             <BarChart3 size={16} /> Estadísticas
           </button>
-          <button type="button" className="secondary-button" onClick={openCreateModal}>
+          <button type="button" className="primary-button danger-button" onClick={openCreateModal}>
             <Plus size={16} /> Crear participante
           </button>
           <button type="button" className="secondary-button" onClick={() => fileInputRef.current?.click()}>
@@ -336,7 +336,7 @@ export function ParticipantsPage() {
                 title="Ordenar A-Z"
                 aria-label="Ordenar A-Z"
               >
-                <ArrowDownAZ size={14} />
+                <ArrowDownUp size={14} />
               </button>
               <button
                 type="button"

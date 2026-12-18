@@ -36,6 +36,8 @@ export interface Participant {
   updatedAt: string;
 }
 
+export type ActivityAttendanceStatus = 'pending' | 'attended' | 'absent';
+
 export interface Activity {
   id: string;
   nombre: string;
@@ -44,6 +46,9 @@ export interface Activity {
   fechaFin: string;
   ubicacion: string;
   plazas: number;
+  coverImage?: string;
+  selectedParticipantIds?: string[];
+  attendanceByParticipant?: Record<string, ActivityAttendanceStatus>;
   createdAt: string;
   updatedAt: string;
 }
