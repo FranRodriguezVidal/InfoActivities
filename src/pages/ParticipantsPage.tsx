@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { ArrowDownUp, ArrowLeft, ArrowUpAZ, BarChart3, Check, Eye, EyeOff, Mail, Minus, Plus, Search, X } from 'lucide-react';
+import { ArrowDownUp, ArrowLeft, ArrowUpAZ, BarChart3, Check, Eye, EyeOff, Mail, Minus, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 import { findParticipantDuplicateMatch, normalizeParticipantRow, parseCsvFile, parseXlsxFile } from '../services/importExport';
@@ -433,16 +433,16 @@ export function ParticipantsPage() {
                   <button type="button" className="tiny-button" onClick={() => openInfoModal(participant)}>
                     Ver info
                   </button>
-                  <button type="button" className="tiny-button" onClick={() => openEditModal(participant)}>
-                    Editar
+                  <button type="button" className="management-button edit-button" onClick={() => openEditModal(participant)}>
+                    <Pencil size={14} /> Editar
                   </button>
-                  <button type="button" className="tiny-button danger" onClick={() => {
+                  <button type="button" className="management-button delete-button" onClick={() => {
                     setDeleteParticipantId(participant.id);
                     setDeletePassword('');
                     setDeleteError('');
                     setShowDeletePassword(false);
                   }}>
-                    Borrar
+                    <Trash2 size={14} /> Eliminar
                   </button>
                 </div>
               </div>

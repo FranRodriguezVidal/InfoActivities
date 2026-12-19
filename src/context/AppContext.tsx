@@ -136,7 +136,7 @@ interface AppContextValue {
   deleteParticipant: (participantId: string, currentPassword: string) => Promise<void>;
   createActivity: (activity: Omit<Activity, 'id' | 'createdAt' | 'updatedAt'>) => Promise<Activity>;
   updateActivity: (activityId: string, changes: Partial<Activity>) => Activity;
-  deleteActivity: (activityId: string) => void;
+  deleteActivity: (activityId: string, currentPassword: string) => Promise<void>;
   assignActivityToGuest: (activityId: string, userId: string) => void;
 }
 
@@ -1360,10 +1360,40 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
     return nextActivity;
   }, [activities]);
-  const deleteActivity = useCallback((activityId: string) => {
+  const deleteActivity = useCallback(async (activityId: string, currentPassword: string) => {
+    if (!currentPassword.trim()) {
+      throw new Error('La contraseña actual es obligatoria para eliminar una actividad.');
+    }
+
+    if (supabase && supabaseConfig.isConfigured) {
+      if (!user?.email) {
+        throw new Error('No hay sesión activa para validar la contraseña.');
+      }
+
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: user.email,
+        password: currentPassword.trim(),
+      });
+
+      if (error || !data.user) {
+        throw new Error('La contraseña actual no es correcta.');
+      }
+
+      const { error: deleteError } = await supabase
+        .from('activities')
+        .delete()
+        .eq('id', activityId);
+
+      if (deleteError) {
+        throw new Error(deleteError.message || 'No se pudo eliminar la actividad en Supabase.');
+      }
+    } else if (!await verifyAdminPassword(currentPassword, user?.email)) {
+      throw new Error('La contraseña actual no es correcta.');
+    }
+
     setActivities((current) => current.filter((activity) => activity.id !== activityId));
     setAssignments((current) => current.filter((assignment) => assignment.activityId !== activityId));
-  }, []);
+  }, [user]);
 
   const assignActivityToGuest = useCallback((activityId: string, userId: string) => {
     setAssignments((current) => {

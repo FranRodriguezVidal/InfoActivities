@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { ArrowLeft, BarChart3, CalendarDays, MapPin, Plus, Pencil, Trash2 } from 'lucide-react';
+import { ArrowLeft, BarChart3, CalendarDays, Eye, EyeOff, MapPin, Plus, Pencil, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 import { formatDate } from '../utils/format';
@@ -28,6 +28,11 @@ export function ActivitiesPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string>('');
+  const [activityToDelete, setActivityToDelete] = useState<(typeof activities)[number] | null>(null);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [showDeletePassword, setShowDeletePassword] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [isDeleting, setIsDeleting] = useState(false);
   const [form, setForm] = useState({
     nombre: '',
     descripcion: '',
@@ -87,6 +92,34 @@ export function ActivitiesPage() {
   const handleFilterChange = (nextFilter: ActivityFilter) => {
     setActivityFilter(nextFilter);
     setCurrentPage(1);
+  };
+
+  const closeDeleteModal = () => {
+    setActivityToDelete(null);
+    setDeletePassword('');
+    setDeleteError('');
+    setShowDeletePassword(false);
+  };
+
+  const handleDeleteActivity = async () => {
+    if (!activityToDelete) return;
+
+    setDeleteError('');
+    setIsDeleting(true);
+
+    try {
+      await deleteActivity(activityToDelete.id, deletePassword);
+      setSelectedActivityId((currentId) =>
+        currentId === activityToDelete.id
+          ? activities.find((item) => item.id !== activityToDelete.id)?.id ?? null
+          : currentId,
+      );
+      closeDeleteModal();
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : 'No se pudo eliminar la actividad.');
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   return (
@@ -313,32 +346,27 @@ export function ActivitiesPage() {
                       </span>
                     </div>
 
-                    {selectedActivity?.id === activity.id && (
-                      <div className="activity-card-footer" onClick={(event) => event.stopPropagation()}>
-                        <button
-                          type="button"
-                          className="secondary-button"
-                          onClick={() => openEditModal(activity)}
-                        >
-                          <Pencil size={15} /> Editar
-                        </button>
-                        <button
-                          type="button"
-                          className="secondary-button"
-                          onClick={() => {
-                            const confirmed = window.confirm(`¿Seguro que quieres eliminar la actividad «${activity.nombre}»? Esta acción no se puede deshacer.`);
-                            if (!confirmed) return;
-                            deleteActivity(activity.id);
-                            setSelectedActivityId((currentId) => {
-                              if (currentId !== activity.id) return currentId;
-                              return activities.find((item) => item.id !== activity.id)?.id ?? null;
-                            });
-                          }}
-                        >
-                          <Trash2 size={15} /> Eliminar
-                        </button>
-                      </div>
-                    )}
+                    <div className="activity-card-footer" onClick={(event) => event.stopPropagation()}>
+                      <button
+                        type="button"
+                        className="management-button edit-button"
+                        onClick={() => openEditModal(activity)}
+                      >
+                        <Pencil size={15} /> Editar
+                      </button>
+                      <button
+                        type="button"
+                        className="management-button delete-button"
+                        onClick={() => {
+                          setActivityToDelete(activity);
+                          setDeletePassword('');
+                          setDeleteError('');
+                          setShowDeletePassword(false);
+                        }}
+                      >
+                        <Trash2 size={15} /> Eliminar
+                      </button>
+                    </div>
                   </div>
                 </article>
               ))}
@@ -368,6 +396,57 @@ export function ActivitiesPage() {
           </>
         )}
       </section>
+
+      {activityToDelete && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" onClick={closeDeleteModal}>
+          <div className="modal-card" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Eliminar actividad</h3>
+              <button type="button" className="icon-button" onClick={closeDeleteModal} aria-label="Cerrar modal de eliminación">
+                ×
+              </button>
+            </div>
+            <p>
+              ¿Seguro que quieres eliminar <strong>{activityToDelete.nombre}</strong>? Esta acción requiere confirmar con tu contraseña actual.
+            </p>
+            <form className="modal-form" onSubmit={(event) => {
+              event.preventDefault();
+              void handleDeleteActivity();
+            }}>
+              <label>
+                <span>Contraseña actual</span>
+                <div className="password-input-wrap">
+                  <input
+                    type={showDeletePassword ? 'text' : 'password'}
+                    value={deletePassword}
+                    onChange={(event) => {
+                      setDeletePassword(event.target.value);
+                      setDeleteError('');
+                    }}
+                    placeholder="Introduce tu contraseña actual"
+                    autoComplete="current-password"
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle"
+                    onClick={() => setShowDeletePassword((current) => !current)}
+                    aria-label={showDeletePassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                  >
+                    {showDeletePassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </label>
+              {deleteError && <div className="form-error-message full-span-field">{deleteError}</div>}
+              <div className="modal-actions">
+                <button type="button" className="secondary-button" onClick={closeDeleteModal}>Cancelar</button>
+                <button type="submit" className="primary-button danger-button" disabled={isDeleting}>
+                  {isDeleting ? 'Eliminando...' : 'Eliminar'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

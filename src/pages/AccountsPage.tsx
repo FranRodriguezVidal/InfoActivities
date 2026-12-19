@@ -216,8 +216,8 @@ export function AccountsPage() {
                     {profile.role === 'admin' ? 'Admin' : profile.active ? 'Activa' : 'Inactiva'}
                   </span>
                   <div className="button-group compact-actions">
-                    <button type="button" className="tiny-button" onClick={() => openEdit(profile)}><Pencil size={14} /> Editar</button>
-                    <button type="button" className="tiny-button danger" onClick={() => setDeleteUser(profile)}><Trash2 size={14} /> Eliminar</button>
+                    <button type="button" className="management-button edit-button" onClick={() => openEdit(profile)}><Pencil size={14} /> Editar</button>
+                    <button type="button" className="management-button delete-button" onClick={() => setDeleteUser(profile)}><Trash2 size={14} /> Eliminar</button>
                   </div>
                 </div>
               </div>
