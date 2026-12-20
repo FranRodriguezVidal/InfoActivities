@@ -46,6 +46,20 @@ function AppShell() {
           <Topbar />
           <Routes>
             <Route path="/" element={<GuestPage />} />
+            <Route path="/activities/:activityId" element={<ActivityInfoPage />} />
+            <Route
+              path="/activities/:activityId/attendance"
+              element={
+                <div className="page-shell">
+                  <section className="panel-block empty-state attendance-placeholder">
+                    <strong>404</strong>
+                    <h2>Asistencias aún no disponible</h2>
+                    <p>Esta sección se añadirá próximamente.</p>
+                    <a className="secondary-button" href="/">Volver al inicio</a>
+                  </section>
+                </div>
+              }
+            />
             <Route path="/profile" element={<ProfilePage />} />
           </Routes>
         </main>

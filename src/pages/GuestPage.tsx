@@ -1,4 +1,5 @@
 import { useAppContext } from '../context/AppContext';
+import { UpcomingActivityCard } from '../components/UpcomingActivityCard';
 
 export function GuestPage() {
   const { user, activities, assignments } = useAppContext();
@@ -37,6 +38,8 @@ export function GuestPage() {
           ))}
         </div>
       )}
+
+      <UpcomingActivityCard activities={activities} />
     </div>
   );
 }

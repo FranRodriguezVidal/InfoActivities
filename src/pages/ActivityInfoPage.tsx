@@ -10,7 +10,7 @@ type ActivityList = 'participants' | 'selected' | 'attendance' | 'waiting' | 're
 export function ActivityInfoPage() {
   const { activityId } = useParams();
   const navigate = useNavigate();
-  const { activities, participants, createParticipant, updateActivity } = useAppContext();
+  const { user, activities, participants, createParticipant, updateActivity } = useAppContext();
   const [activeList, setActiveList] = useState<ActivityList>('participants');
   const [importMessage, setImportMessage] = useState('');
   const [isImporting, setIsImporting] = useState(false);
@@ -121,7 +121,7 @@ export function ActivityInfoPage() {
               </div>
               <p>{activity.descripcion || 'Esta actividad no tiene descripción.'}</p>
             </div>
-            <div className="activity-detail-actions">
+            {user?.role !== 'guest' && <div className="activity-detail-actions">
               <button
                 type="button"
                 className="management-button import-button"
@@ -144,9 +144,9 @@ export function ActivityInfoPage() {
               >
                 <Trash2 size={14} /> Eliminar
               </button>
-            </div>
-            <Link to="/activities" className="secondary-button back-link-button activity-detail-back-button">
-              <ArrowLeft size={15} /> Volver a actividades
+            </div>}
+            <Link to={user?.role === 'guest' ? '/' : '/activities'} className="secondary-button back-link-button activity-detail-back-button">
+              <ArrowLeft size={15} /> {user?.role === 'guest' ? 'Volver al inicio' : 'Volver a actividades'}
             </Link>
           </section>
         </div>

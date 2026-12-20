@@ -164,7 +164,7 @@ export function ActivitiesPage() {
     <div className="page-shell">
       <div className="page-header split-header">
         <div>
-          <h2>Gestión de actividades</h2>
+          <h2>Actividades</h2>
         </div>
         <div className="button-group">
           <button type="button" className="secondary-button" onClick={() => undefined}>

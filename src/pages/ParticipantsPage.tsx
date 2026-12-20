@@ -297,7 +297,7 @@ export function ParticipantsPage() {
 
       <div className="page-header split-header">
         <div>
-          <h2>Base de datos de participantes</h2>
+          <h2>Participantes</h2>
         </div>
         <div className="button-group button-group-wide">
           <button type="button" className="icon-button-square" aria-label="Correo" title="Correo">

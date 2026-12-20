@@ -157,10 +157,10 @@ export function AccountsPage() {
   };
 
   return (
-    <div className="page-shell">
+    <div className="page-shell accounts-page">
       <div className="page-header split-header">
         <div>
-          <h2>Gestión de cuentas</h2>
+          <h2>Usuarios</h2>
         </div>
         <div className="button-group">
           <button type="button" className="primary-button" onClick={() => setIsCreateModalOpen(true)}>

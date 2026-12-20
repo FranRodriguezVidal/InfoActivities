@@ -1,6 +1,7 @@
 import { BriefcaseBusiness, Settings2, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
+import { UpcomingActivityCard } from '../components/UpcomingActivityCard';
 
 export function DashboardPage() {
   const { user, participants, activities, demoMode } = useAppContext();
@@ -36,6 +37,8 @@ export function DashboardPage() {
           </Link>
         ))}
       </div>
+
+      <UpcomingActivityCard activities={activities} />
 
     </div>
   );
