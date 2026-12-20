@@ -784,12 +784,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    const safeFileName = `${user.id}-${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+    const fileExtension = file.name.split('.').pop()?.toLowerCase() ?? '';
+    const normalizedExtension = fileExtension === 'heic' || fileExtension === 'heif'
+      ? fileExtension
+      : fileExtension.replace(/[^a-z0-9]/g, '') || 'jpg';
+    const safeFileName = `${user.id}/${Date.now()}.${normalizedExtension}`;
     const { error: uploadError } = await supabase.storage
       .from('avatars')
       .upload(safeFileName, file, {
         cacheControl: '3600',
         upsert: true,
+        contentType: file.type || (normalizedExtension === 'heic'
+          ? 'image/heic'
+          : normalizedExtension === 'heif'
+            ? 'image/heif'
+            : 'image/jpeg'),
       });
 
     if (uploadError) {

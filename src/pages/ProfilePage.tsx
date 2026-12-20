@@ -4,8 +4,6 @@ import { Link } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 import { getInitials } from '../utils/format';
 
-const allowedImageTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-
 export function ProfilePage() {
   const { user, updateProfileAvatar, removeProfileAvatar, changePassword, changeEmail } = useAppContext();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -15,6 +13,7 @@ export function ProfilePage() {
   const [showEmailModal, setShowEmailModal] = useState(false);
   const [isSubmittingPassword, setIsSubmittingPassword] = useState(false);
   const [isSubmittingEmail, setIsSubmittingEmail] = useState(false);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -38,24 +37,30 @@ export function ProfilePage() {
     setError(null);
     setSuccess(null);
 
-    if (!allowedImageTypes.includes(file.type)) {
-      setError('Solo se permiten imágenes JPG, PNG, WebP o GIF.');
+    const imageExtension = file.name.split('.').pop()?.toLowerCase() ?? '';
+    const isAllowedImage = file.type.startsWith('image/')
+      || ['heic', 'heif', 'jpg', 'jpeg', 'png', 'webp', 'gif'].includes(imageExtension);
+
+    if (!isAllowedImage) {
+      setError('Selecciona una imagen válida desde Fotos.');
       event.target.value = '';
       return;
     }
 
-    if (file.size > 2 * 1024 * 1024) {
-      setError('La imagen debe pesar menos de 2 MB.');
+    if (file.size > 10 * 1024 * 1024) {
+      setError('La imagen debe pesar menos de 10 MB.');
       event.target.value = '';
       return;
     }
 
     try {
+      setIsUploadingAvatar(true);
       await updateProfileAvatar(file);
       setSuccess('Foto de perfil actualizada correctamente.');
-    } catch {
-      setError('No se pudo cargar la imagen seleccionada.');
+    } catch (uploadError) {
+      setError(uploadError instanceof Error ? uploadError.message : 'No se pudo cargar la imagen seleccionada.');
     } finally {
+      setIsUploadingAvatar(false);
       event.target.value = '';
     }
   };
@@ -149,16 +154,17 @@ export function ProfilePage() {
         {success && <div className="success-box">{success}</div>}
 
         <div className="profile-actions">
-          <button type="button" className="secondary-button file-input-button" onClick={() => fileInputRef.current?.click()}>
-            <Camera size={16} /> {user.avatarUrl ? 'Cambiar foto de perfil' : 'Añadir foto de perfil'}
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif"
-              onChange={handleImageChange}
-              aria-label="Subir foto de perfil"
-            />
+          <button type="button" className="secondary-button" onClick={() => fileInputRef.current?.click()} disabled={isUploadingAvatar}>
+            <Camera size={16} /> {isUploadingAvatar ? 'Subiendo foto...' : user.avatarUrl ? 'Cambiar foto de perfil' : 'Añadir foto de perfil'}
           </button>
+          <input
+            ref={fileInputRef}
+            className="visually-hidden-file-input"
+            type="file"
+            accept="image/*,.heic,.heif"
+            onChange={handleImageChange}
+            aria-label="Subir foto de perfil"
+          />
           {user.avatarUrl && (
             <button
               type="button"

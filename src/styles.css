@@ -1335,6 +1335,15 @@ button.secondary-button.back-link-button {
 }
 .file-input-button { position: relative; overflow: hidden; }
 .file-input-button input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.visually-hidden-file-input {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  clip-path: inset(50%);
+}
 
 .image-upload-box {
   position: relative;
