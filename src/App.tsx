@@ -4,6 +4,7 @@ import { Topbar } from './components/Topbar';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { AppProvider, useAppContext } from './context/AppContext';
 import { AccountsPage } from './pages/AccountsPage';
+import { ActivityInfoPage } from './pages/ActivityInfoPage';
 import { ActivitiesPage } from './pages/ActivitiesPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { GuestPage } from './pages/GuestPage';
@@ -58,6 +59,20 @@ function AppShell() {
             <Route path="/inicio" element={<DashboardPage />} />
             <Route path="/participants" element={<ParticipantsPage />} />
             <Route path="/activities" element={<ActivitiesPage />} />
+            <Route path="/activities/:activityId" element={<ActivityInfoPage />} />
+            <Route
+              path="/activities/:activityId/attendance"
+              element={
+                <div className="page-shell">
+                  <section className="panel-block empty-state attendance-placeholder">
+                    <strong>404</strong>
+                    <h2>Asistencias aún no disponible</h2>
+                    <p>Esta sección se añadirá próximamente.</p>
+                    <a className="secondary-button" href="/activities">Volver a actividades</a>
+                  </section>
+                </div>
+              }
+            />
             <Route path="/profile" element={<ProfilePage />} />
             <Route
               path="/config"

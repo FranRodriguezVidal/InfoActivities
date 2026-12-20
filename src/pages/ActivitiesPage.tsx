@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState } from 'react';
-import { ArrowLeft, BarChart3, CalendarDays, Eye, EyeOff, MapPin, Plus, Pencil, Trash2 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, BarChart3, CalendarDays, ClipboardCheck, Eye, EyeOff, Info, MapPin, Plus, Pencil, Search, Trash2 } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 import { formatDate } from '../utils/format';
 
@@ -20,11 +20,14 @@ function isActivityPast(activityDate: string) {
 }
 
 export function ActivitiesPage() {
+  const navigate = useNavigate();
+  const location = useLocation();
   const { activities, createActivity, updateActivity, deleteActivity } = useAppContext();
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(activities[0]?.id ?? null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [editingActivityId, setEditingActivityId] = useState<string | null>(null);
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>('pending');
+  const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string>('');
@@ -42,6 +45,27 @@ export function ActivitiesPage() {
     coverImage: '',
   });
   const coverInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const action = location.state as { editActivityId?: string; deleteActivityId?: string } | null;
+    if (!action) return;
+
+    const target = activities.find((activity) =>
+      activity.id === (action.editActivityId ?? action.deleteActivityId),
+    );
+    if (!target) return;
+
+    if (action.editActivityId) {
+      openEditModal(target);
+    } else {
+      setActivityToDelete(target);
+      setDeletePassword('');
+      setDeleteError('');
+      setShowDeletePassword(false);
+    }
+
+    navigate('/activities', { replace: true, state: null });
+  }, [activities, location.state, navigate]);
 
   const openCreateModal = () => {
     setEditingActivityId(null);
@@ -61,10 +85,24 @@ export function ActivitiesPage() {
     });
     setIsCreateModalOpen(true);
   };
-  const pageSize = 3;
+  const pageSize = 2;
 
   const filteredActivities = useMemo(() => {
-    const nextActivities = [...activities].sort((a, b) => new Date(b.fechaInicio).getTime() - new Date(a.fechaInicio).getTime());
+    const normalizedSearch = searchTerm.trim().toLocaleLowerCase('es');
+    const nextActivities = [...activities]
+      .filter((activity) => {
+        if (!normalizedSearch) return true;
+
+        const searchableTitle = activity.nombre.toLocaleLowerCase('es');
+        const searchableDescription = (activity.descripcion ?? '').toLocaleLowerCase('es');
+        const searchableDateNumbers = activity.fechaInicio.replace(/\D/g, '');
+        const isNumericSearch = /^\d+$/.test(normalizedSearch);
+
+        return searchableTitle.includes(normalizedSearch)
+          || searchableDescription.includes(normalizedSearch)
+          || (isNumericSearch && searchableDateNumbers.includes(normalizedSearch));
+      })
+      .sort((a, b) => new Date(b.fechaInicio).getTime() - new Date(a.fechaInicio).getTime());
 
     if (activityFilter === 'pending') {
       return nextActivities.filter((activity) => !isActivityPast(activity.fechaInicio));
@@ -75,7 +113,7 @@ export function ActivitiesPage() {
     }
 
     return nextActivities;
-  }, [activities, activityFilter]);
+  }, [activities, activityFilter, searchTerm]);
 
   const totalPages = Math.max(1, Math.ceil(filteredActivities.length / pageSize));
 
@@ -143,7 +181,7 @@ export function ActivitiesPage() {
 
       {isCreateModalOpen && (
         <div className="modal-overlay" onClick={() => { setIsCreateModalOpen(false); setEditingActivityId(null); }}>
-          <div className="modal-card wide-modal" onClick={(event) => event.stopPropagation()}>
+          <div className="modal-card activity-editor-card" onClick={(event) => event.stopPropagation()}>
             <div className="modal-header">
               <div>
                 <p className="eyebrow">{editingActivityId ? 'Editar actividad' : 'Nueva actividad'}</p>
@@ -214,7 +252,7 @@ export function ActivitiesPage() {
                   }
                 })();
               }}
-              className="form-grid compact"
+              className="form-grid compact activity-editor-form"
             >
               <label>
                 <span>Nombre</span>
@@ -232,7 +270,7 @@ export function ActivitiesPage() {
                 <span>Fecha inicio</span>
                 <input type="date" value={form.fechaInicio} onChange={(event) => setForm({ ...form, fechaInicio: event.target.value })} />
               </label>
-              <label className="full-width">
+              <label className="activity-cover-field">
                 <span>Imagen de portada</span>
                 <div className="image-upload-box">
                   {form.coverImage ? (
@@ -268,14 +306,14 @@ export function ActivitiesPage() {
                   />
                 </div>
               </label>
-              <label className="full-width">
+              <label className="activity-description-field">
                 <span>Descripción</span>
                 <textarea value={form.descripcion} onChange={(event) => setForm({ ...form, descripcion: event.target.value })} rows={4} />
               </label>
 
               {formError && <div className="form-error-message full-span-field">{formError}</div>}
 
-              <div className="form-actions full-width">
+              <div className="form-actions activity-form-actions">
                 <button type="button" className="secondary-button" onClick={() => { setIsCreateModalOpen(false); setEditingActivityId(null); }}>
                   Cancelar
                 </button>
@@ -294,18 +332,32 @@ export function ActivitiesPage() {
 
       <section className="panel-block activity-list-panel">
         <div className="block-header activity-header-with-tabs">
-          <strong>Actividades</strong>
-          <div className="activity-tabs" aria-label="Filtros de actividades">
-            {(Object.keys(activityFilterLabels) as ActivityFilter[]).map((filterName) => (
-              <button
-                key={filterName}
-                type="button"
-                className={`activity-tab ${activityFilter === filterName ? 'active' : ''}`}
-                onClick={() => handleFilterChange(filterName)}
-              >
-                {activityFilterLabels[filterName]}
-              </button>
-            ))}
+          <div className="activity-header-controls">
+            <div className="activity-search-box">
+              <Search size={15} />
+              <input
+                type="search"
+                value={searchTerm}
+                onChange={(event) => {
+                  setSearchTerm(event.target.value);
+                  setCurrentPage(1);
+                }}
+                placeholder="Buscar título, descripción o números de fecha"
+                aria-label="Buscar actividades"
+              />
+            </div>
+            <div className="activity-tabs" aria-label="Filtros de actividades">
+              {(Object.keys(activityFilterLabels) as ActivityFilter[]).map((filterName) => (
+                <button
+                  key={filterName}
+                  type="button"
+                  className={`activity-tab ${activityFilter === filterName ? 'active' : ''}`}
+                  onClick={() => handleFilterChange(filterName)}
+                >
+                  {activityFilterLabels[filterName]}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -318,7 +370,20 @@ export function ActivitiesPage() {
                 <article
                   key={activity.id}
                   className={`activity-card ${isActivityPast(activity.fechaInicio) ? 'completed' : 'pending'} ${selectedActivity?.id === activity.id ? 'selected' : ''}`}
-                  onClick={() => setSelectedActivityId(activity.id)}
+                  onClick={() => {
+                    setSelectedActivityId(activity.id);
+                    navigate(`/activities/${activity.id}`);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      setSelectedActivityId(activity.id);
+                      navigate(`/activities/${activity.id}`);
+                    }
+                  }}
+                  role="link"
+                  tabIndex={0}
+                  aria-label={`Ver información de ${activity.nombre}`}
                 >
                   <div
                     className="activity-card-cover"
@@ -347,6 +412,20 @@ export function ActivitiesPage() {
                     </div>
 
                     <div className="activity-card-footer" onClick={(event) => event.stopPropagation()}>
+                      <button
+                        type="button"
+                        className="management-button attendance-button"
+                        onClick={() => navigate(`/activities/${activity.id}/attendance`)}
+                      >
+                        <ClipboardCheck size={15} /> Asistencias
+                      </button>
+                      <button
+                        type="button"
+                        className="management-button info-button"
+                        onClick={() => navigate(`/activities/${activity.id}`)}
+                      >
+                        <Info size={15} /> Ver info
+                      </button>
                       <button
                         type="button"
                         className="management-button edit-button"

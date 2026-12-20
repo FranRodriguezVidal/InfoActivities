@@ -173,7 +173,7 @@ export function AccountsPage() {
       </div>
 
       <div className="content-grid one-column">
-        <section className="panel-block">
+        <section className="panel-block accounts-list-panel">
           <div className="block-header">
             <strong>Usuarios registrados</strong>
             <div className="account-tabs" aria-label="Filtros de usuarios">
