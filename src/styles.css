@@ -98,6 +98,11 @@ a { color: inherit; text-decoration: none; }
 .main-panel-wide {
   min-height: 100vh;
 }
+.main-panel-wide:has(.participants-page) {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
 
 .topbar {
   position: sticky;
@@ -259,8 +264,9 @@ a { color: inherit; text-decoration: none; }
 }
 .participants-page {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  height: calc(100dvh - 86px);
+  height: auto;
   min-height: 0;
   overflow: hidden;
   padding-top: 12px;
