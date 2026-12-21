@@ -93,6 +93,7 @@ drop policy if exists "assignments_guest_self_read" on public.activity_assignmen
 drop policy if exists "assignments_admin_read" on public.activity_assignments;
 
 drop function if exists public.is_admin_user() cascade;
+drop function if exists public.is_staff_user() cascade;
 drop function if exists public.ensure_profile_for_current_user(text, text, text) cascade;
 drop function if exists public.ensure_profile_for_current_user(text, text, text, text) cascade;
 drop function if exists public.handle_new_user() cascade;
@@ -109,6 +110,22 @@ as $$
     from public.profiles p
     where p.auth_user_id = auth.uid()
       and p.role = 'admin'
+      and p.active = true
+  );
+$$;
+
+create or replace function public.is_staff_user()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles p
+    where p.auth_user_id = auth.uid()
+      and p.role in ('admin', 'volunteer')
       and p.active = true
   );
 $$;
@@ -252,20 +269,20 @@ create policy "participants_admin_manage"
 on public.participants
 for all
 using (
-  auth.uid() is not null and public.is_admin_user()
+  auth.uid() is not null and public.is_staff_user()
 )
 with check (
-  auth.uid() is not null and public.is_admin_user()
+  auth.uid() is not null and public.is_staff_user()
 );
 
 create policy "activities_admin_manage"
 on public.activities
 for all
 using (
-  auth.uid() is not null and public.is_admin_user()
+  auth.uid() is not null and public.is_staff_user()
 )
 with check (
-  auth.uid() is not null and public.is_admin_user()
+  auth.uid() is not null and public.is_staff_user()
 );
 
 create policy "activities_role_read"

@@ -292,7 +292,7 @@ export function ParticipantsPage() {
   };
 
   return (
-    <div className="page-shell">
+    <div className="page-shell participants-page">
       <input ref={fileInputRef} type="file" accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={handleFileImport} />
 
       <div className="page-header split-header">
@@ -319,7 +319,7 @@ export function ParticipantsPage() {
       </div>
 
       <div className="content-grid one-column">
-        <section className="panel-block">
+        <section className="panel-block participants-list-panel">
           <div className="block-header">
             <strong>Buscar participantes</strong>
           </div>

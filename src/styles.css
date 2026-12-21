@@ -257,6 +257,35 @@ a { color: inherit; text-decoration: none; }
   width: 100%;
   margin: 0 auto;
 }
+.participants-page {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 86px);
+  min-height: 0;
+  overflow: hidden;
+  padding-top: 12px;
+}
+.participants-page > .page-header {
+  flex-shrink: 0;
+  margin-bottom: 8px;
+}
+.participants-page > .content-grid {
+  display: block;
+  min-height: 0;
+}
+.participants-list-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.participants-list-panel > .list-table {
+  min-height: 0;
+  max-height: calc((80px + 10px) * 4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+}
 .page-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
 .page-header h2 { margin: 6px 0 0; font-size: clamp(1.6rem, 3vw, 2.3rem); }
 .home-header { margin-bottom: 24px; }

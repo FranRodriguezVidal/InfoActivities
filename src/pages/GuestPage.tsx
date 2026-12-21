@@ -39,7 +39,7 @@ export function GuestPage() {
         </div>
       )}
 
-      <UpcomingActivityCard activities={activities} />
+      <UpcomingActivityCard activities={guestActivities} />
     </div>
   );
 }
