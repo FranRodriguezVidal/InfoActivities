@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronLeft, ChevronRight, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Eye, EyeOff, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase, supabaseConfig } from '../config/supabase';
@@ -22,6 +22,7 @@ export function CalendarPage() {
   const [calendarView, setCalendarView] = useState<CalendarView>('month');
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [isEventModalOpen, setIsEventModalOpen] = useState(false);
+  const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [eventError, setEventError] = useState('');
   const [eventToDelete, setEventToDelete] = useState<CalendarEvent | null>(null);
   const [deletePassword, setDeletePassword] = useState('');
@@ -72,7 +73,7 @@ export function CalendarPage() {
       return;
     }
 
-    const { error } = await supabase.from('calendar_events').insert({
+    const payload = {
       owner_profile_id: user.id,
       titulo: eventForm.titulo.trim(),
       descripcion: eventForm.descripcion.trim() || null,
@@ -80,15 +81,34 @@ export function CalendarPage() {
       hora: eventForm.hora || null,
       lugar: eventForm.lugar.trim() || null,
       visibilidad: eventForm.visibilidad,
-    });
+    };
+    const { error } = editingEventId
+      ? await supabase.from('calendar_events').update(payload).eq('id', editingEventId)
+      : await supabase.from('calendar_events').insert(payload);
     if (error) {
-      setEventError(error.message || 'No se pudo crear el evento.');
+      setEventError(error.message || `No se pudo ${editingEventId ? 'actualizar' : 'crear'} el evento.`);
       return;
     }
 
     setEventForm({ titulo: '', descripcion: '', fecha: '', hora: '', lugar: '', visibilidad: 'personal' });
+    setEditingEventId(null);
     setIsEventModalOpen(false);
     await loadEvents();
+  };
+
+  const openEditEvent = (event: CalendarEvent) => {
+    setSelectedDate(null);
+    setEditingEventId(event.id);
+    setEventForm({
+      titulo: event.titulo,
+      descripcion: event.descripcion ?? '',
+      fecha: event.fecha,
+      hora: event.hora ?? '',
+      lugar: event.lugar ?? '',
+      visibilidad: event.visibilidad,
+    });
+    setEventError('');
+    setIsEventModalOpen(true);
   };
 
   const closeDeleteModal = () => {
@@ -206,7 +226,11 @@ export function CalendarPage() {
             <button type="button" className={`activity-tab ${calendarView === 'week' ? 'active' : ''}`} onClick={() => setCalendarView('week')}>Semana</button>
             <button type="button" className={`activity-tab ${calendarView === 'month' ? 'active' : ''}`} onClick={() => setCalendarView('month')}>Mes</button>
           </div>
-          <button type="button" className="primary-button calendar-create-button" onClick={() => setIsEventModalOpen(true)}>
+          <button type="button" className="primary-button calendar-create-button" onClick={() => {
+            setEditingEventId(null);
+            setEventForm({ titulo: '', descripcion: '', fecha: '', hora: '', lugar: '', visibilidad: 'personal' });
+            setIsEventModalOpen(true);
+          }}>
             <Plus size={15} /> Crear evento
           </button>
           <Link to="/" className="secondary-button back-link-button calendar-back-button">
@@ -270,8 +294,11 @@ export function CalendarPage() {
         <div className="modal-overlay" role="dialog" aria-modal="true" onClick={() => setIsEventModalOpen(false)}>
           <div className="modal-card calendar-event-modal" onClick={(clickEvent) => clickEvent.stopPropagation()}>
             <div className="modal-header">
-              <h3>Crear evento</h3>
-              <button type="button" className="icon-button" onClick={() => setIsEventModalOpen(false)}>×</button>
+              <h3>{editingEventId ? 'Editar evento' : 'Crear evento'}</h3>
+              <button type="button" className="icon-button" onClick={() => {
+                setIsEventModalOpen(false);
+                setEditingEventId(null);
+              }}>×</button>
             </div>
             <form className="form-grid compact" onSubmit={createEvent}>
               <label className="full-width">
@@ -304,7 +331,7 @@ export function CalendarPage() {
               {eventError && <div className="form-error-message full-width">{eventError}</div>}
               <div className="form-actions full-width">
                 <button type="button" className="secondary-button" onClick={() => setIsEventModalOpen(false)}>Cancelar</button>
-                <button type="submit" className="primary-button">Crear evento</button>
+                <button type="submit" className="primary-button">{editingEventId ? 'Guardar cambios' : 'Crear evento'}</button>
               </div>
             </form>
           </div>
@@ -330,12 +357,17 @@ export function CalendarPage() {
                   <span className={`calendar-marker ${event.visibilidad === 'publico' ? 'event-marker' : 'personal-event-marker'}`} />
                   <div><strong>{event.titulo}</strong><small>{event.hora || 'Todo el día'} · {event.lugar || 'Sin lugar'}</small></div>
                   {event.ownerProfileId === user?.id && (
-                    <button type="button" className="management-button delete-button" onClick={() => {
-                      setSelectedDate(null);
-                      setEventToDelete(event);
-                    }}>
-                      <Trash2 size={13} /> Eliminar
-                    </button>
+                    <div className="calendar-day-event-actions">
+                      <button type="button" className="management-button edit-button" onClick={() => openEditEvent(event)}>
+                        <Pencil size={13} /> Editar
+                      </button>
+                      <button type="button" className="management-button delete-button" onClick={() => {
+                        setSelectedDate(null);
+                        setEventToDelete(event);
+                      }}>
+                        <Trash2 size={13} /> Eliminar
+                      </button>
+                    </div>
                   )}
                 </div>
               ))}
