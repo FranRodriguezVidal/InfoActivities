@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { ArrowDownUp, ArrowLeft, ArrowUpAZ, BarChart3, Check, Eye, EyeOff, Mail, Minus, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { ArrowDownUp, ArrowLeft, ArrowUpAZ, BarChart3, Check, Eye, EyeOff, FileUp, Info, Mail, Minus, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 import { findParticipantDuplicateMatch, normalizeParticipantRow, parseCsvFile, parseXlsxFile } from '../services/importExport';
@@ -300,14 +300,14 @@ export function ParticipantsPage() {
           <h2>Participantes</h2>
         </div>
         <div className="button-group button-group-wide">
-          <button type="button" className="icon-button-square" aria-label="Correo" title="Correo">
+          <button type="button" className="icon-button-square mail-button" aria-label="Correo" title="Correo">
             <Mail size={16} />
           </button>
-          <button type="button" className="secondary-button" onClick={() => alert('Estadísticas en construcción')}>
+          <button type="button" className="secondary-button statistics-button" onClick={() => alert('Estadísticas en construcción')}>
             <BarChart3 size={16} /> Estadísticas
           </button>
-          <button type="button" className="secondary-button" onClick={() => fileInputRef.current?.click()}>
-            Cargar CSV / XLSX
+          <button type="button" className="secondary-button info-style-button" onClick={() => fileInputRef.current?.click()}>
+            <FileUp size={16} /> Cargar CSV / XLSX
           </button>
           <button type="button" className="primary-button danger-button" onClick={openCreateModal}>
             <Plus size={16} /> Crear participante
@@ -430,8 +430,8 @@ export function ParticipantsPage() {
                   </div>
                 </div>
                 <div className="participant-actions">
-                  <button type="button" className="tiny-button" onClick={() => openInfoModal(participant)}>
-                    Ver info
+                  <button type="button" className="management-button info-button" onClick={() => openInfoModal(participant)}>
+                    <Info size={14} /> Ver info
                   </button>
                   <button type="button" className="management-button edit-button" onClick={() => openEditModal(participant)}>
                     <Pencil size={14} /> Editar

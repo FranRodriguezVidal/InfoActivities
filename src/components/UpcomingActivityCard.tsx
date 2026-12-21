@@ -1,4 +1,4 @@
-import { CalendarDays, ClipboardCheck, MapPin, Radio, Users } from 'lucide-react';
+import { CalendarDays, ClipboardCheck, MapPin, Radio } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { Activity } from '../types';
 import { formatDate } from '../utils/format';
@@ -40,7 +40,6 @@ export function UpcomingActivityCard({ activities, compact = false }: UpcomingAc
         <div className="upcoming-activity-title-line">
           <span className="upcoming-inline-fact"><CalendarDays size={14} /> {formatDate(upcomingActivity.fechaInicio)}</span>
           <span className="upcoming-inline-fact"><MapPin size={14} /> {upcomingActivity.ubicacion || 'Sin ubicación'}</span>
-          <span className="upcoming-activity-capacity"><Users size={14} /> {upcomingActivity.plazas} plazas</span>
         </div>
       </div>
       <div className="upcoming-activity-actions">

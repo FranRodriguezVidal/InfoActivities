@@ -167,7 +167,7 @@ export function ActivitiesPage() {
           <h2>Actividades</h2>
         </div>
         <div className="button-group">
-          <button type="button" className="secondary-button" onClick={() => undefined}>
+          <button type="button" className="secondary-button statistics-button" onClick={() => undefined}>
             <BarChart3 size={16} /> Estadísticas
           </button>
           <button type="button" className="primary-button" onClick={openCreateModal}>
@@ -333,7 +333,7 @@ export function ActivitiesPage() {
       <section className="panel-block activity-list-panel">
         <div className="block-header activity-header-with-tabs">
           <div className="activity-header-controls">
-            <div className="activity-search-box">
+            <div className="search-row activity-search-box">
               <Search size={15} />
               <input
                 type="search"

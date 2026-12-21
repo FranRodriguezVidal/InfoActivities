@@ -124,7 +124,7 @@ export function ActivityInfoPage() {
             {user?.role !== 'guest' && <div className="activity-detail-actions">
               <button
                 type="button"
-                className="management-button import-button"
+                className="management-button info-button import-button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isImporting}
               >
