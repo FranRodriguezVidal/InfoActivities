@@ -74,6 +74,7 @@ const defaultActivities: Activity[] = [
     descripcion: 'Actividad de acompañamiento para alumnado y familias.',
     fechaInicio: '2026-02-10',
     fechaFin: '2026-02-10',
+    horaInicio: '10:00',
     ubicacion: 'Sede FESORCAM',
     plazas: 20,
     coverImage: '',
@@ -90,6 +91,7 @@ const defaultActivities: Activity[] = [
     descripcion: 'Reunión de coordinación del equipo voluntario.',
     fechaInicio: '2026-03-14',
     fechaFin: '2026-03-14',
+    horaInicio: '17:30',
     ubicacion: 'Auditorio local',
     plazas: 15,
     coverImage: '',
@@ -135,7 +137,7 @@ interface AppContextValue {
   updateParticipant: (participantId: string, changes: Partial<Participant>) => Promise<Participant>;
   deleteParticipant: (participantId: string, currentPassword: string) => Promise<void>;
   createActivity: (activity: Omit<Activity, 'id' | 'createdAt' | 'updatedAt'>) => Promise<Activity>;
-  updateActivity: (activityId: string, changes: Partial<Activity>) => Activity;
+  updateActivity: (activityId: string, changes: Partial<Activity>) => Promise<Activity>;
   deleteActivity: (activityId: string, currentPassword: string) => Promise<void>;
   assignActivityToGuest: (activityId: string, userId: string) => void;
 }
@@ -196,6 +198,7 @@ function mapActivityFromSupabase(activityData: any): Activity {
     descripcion: String(activityData.descripcion ?? '').trim(),
     fechaInicio: activityData.fecha_inicio ? String(activityData.fecha_inicio).slice(0, 10) : '',
     fechaFin: activityData.fecha_fin ? String(activityData.fecha_fin).slice(0, 10) : (activityData.fecha_inicio ? String(activityData.fecha_inicio).slice(0, 10) : ''),
+    horaInicio: activityData.hora_inicio ? String(activityData.hora_inicio).slice(0, 5) : '09:00',
     ubicacion: String(activityData.ubicacion ?? '').trim(),
     plazas: Number(activityData.plazas ?? 0),
     coverImage: activityData.cover_image ?? '',
@@ -1330,6 +1333,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         descripcion: payload.descripcion?.trim() || null,
         fecha_inicio: payload.fechaInicio || null,
         fecha_fin: payload.fechaFin || payload.fechaInicio || null,
+        hora_inicio: payload.horaInicio || null,
         ubicacion: payload.ubicacion?.trim() || null,
         plazas: Number(payload.plazas ?? 0),
         cover_image: payload.coverImage?.trim() || null,
@@ -1365,12 +1369,45 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return record;
   }, []);
 
-  const updateActivity = useCallback((activityId: string, changes: Partial<Activity>) => {
+  const updateActivity = useCallback(async (activityId: string, changes: Partial<Activity>) => {
     const nextActivity = {
       ...activities.find((activity) => activity.id === activityId),
       ...changes,
       updatedAt: new Date().toISOString(),
     } as Activity;
+
+    if (supabase && supabaseConfig.isConfigured) {
+      const databaseChanges = {
+        ...(changes.nombre !== undefined ? { nombre: changes.nombre.trim() } : {}),
+        ...(changes.descripcion !== undefined ? { descripcion: changes.descripcion.trim() } : {}),
+        ...(changes.fechaInicio !== undefined ? { fecha_inicio: changes.fechaInicio } : {}),
+        ...(changes.fechaFin !== undefined ? { fecha_fin: changes.fechaFin } : {}),
+        ...(changes.horaInicio !== undefined ? { hora_inicio: changes.horaInicio || null } : {}),
+        ...(changes.ubicacion !== undefined ? { ubicacion: changes.ubicacion.trim() } : {}),
+        ...(changes.plazas !== undefined ? { plazas: Number(changes.plazas) } : {}),
+        ...(changes.coverImage !== undefined ? { cover_image: changes.coverImage || null } : {}),
+        ...(changes.selectedParticipantIds !== undefined ? { selected_participant_ids: changes.selectedParticipantIds } : {}),
+        ...(changes.attendanceByParticipant !== undefined ? { attendance_by_participant: changes.attendanceByParticipant } : {}),
+        updated_at: new Date().toISOString(),
+      };
+
+      const { data, error } = await supabase
+        .from('activities')
+        .update(databaseChanges)
+        .eq('id', activityId)
+        .select('*')
+        .single();
+
+      if (error) {
+        throw new Error(error.message || 'No se pudo actualizar la actividad en Supabase.');
+      }
+
+      const persistedActivity = mapActivityFromSupabase(data);
+      setActivities((current) => current.map((activity) =>
+        activity.id === activityId ? persistedActivity : activity,
+      ));
+      return persistedActivity;
+    }
 
     setActivities((current) =>
       current.map((activity) =>

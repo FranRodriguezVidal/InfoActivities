@@ -72,7 +72,7 @@ export function ActivityInfoPage() {
       }
 
       if (importedIds.size > selectedIds.size) {
-        updateActivity(activity.id, { selectedParticipantIds: [...importedIds] });
+        await updateActivity(activity.id, { selectedParticipantIds: [...importedIds] });
       }
 
       setActiveList('participants');
@@ -114,7 +114,7 @@ export function ActivityInfoPage() {
               <div className="activity-detail-title-row">
                 <h2>{activity.nombre}</h2>
                 <div className="activity-detail-facts">
-                  <span><CalendarDays size={14} /> {formatDate(activity.fechaInicio)}</span>
+                  <span><CalendarDays size={14} /> {formatDate(activity.fechaInicio)} · {activity.horaInicio || '09:00'}</span>
                   <span><MapPin size={14} /> {activity.ubicacion || 'Sin ubicación'}</span>
                   <span><UsersRound size={14} /> {activity.plazas} plazas</span>
                 </div>

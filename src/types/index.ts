@@ -44,6 +44,7 @@ export interface Activity {
   descripcion: string;
   fechaInicio: string;
   fechaFin: string;
+  horaInicio?: string;
   ubicacion: string;
   plazas: number;
   coverImage?: string;
@@ -57,6 +58,33 @@ export interface ActivityAssignment {
   id: string;
   activityId: string;
   userId: string;
+  createdAt: string;
+}
+
+export interface CalendarEvent {
+  id: string;
+  ownerProfileId: string;
+  titulo: string;
+  descripcion?: string;
+  fecha: string;
+  hora?: string;
+  lugar?: string;
+  visibilidad: 'publico' | 'personal';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AuditRecord {
+  id: string;
+  actorId?: string;
+  actorName: string;
+  actorEmail: string;
+  actorRole: Role;
+  action: string;
+  entityType: 'activity' | 'participant';
+  entityId?: string;
+  entityName: string;
+  details: Record<string, unknown>;
   createdAt: string;
 }
 

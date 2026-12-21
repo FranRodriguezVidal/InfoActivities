@@ -33,6 +33,7 @@ create table if not exists public.activities (
   descripcion text,
   fecha_inicio date not null,
   fecha_fin date,
+  hora_inicio time,
   ubicacion text,
   plazas integer not null default 0 check (plazas >= 0),
   cover_image text,
@@ -43,6 +44,7 @@ create table if not exists public.activities (
 );
 
 alter table public.activities add column if not exists cover_image text;
+alter table public.activities add column if not exists hora_inicio time;
 alter table public.activities add column if not exists selected_participant_ids text[] not null default array[]::text[];
 alter table public.activities add column if not exists attendance_by_participant jsonb not null default '{}'::jsonb;
 
@@ -52,6 +54,66 @@ create table if not exists public.activity_assignments (
   profile_id uuid not null references public.profiles(id) on delete cascade,
   created_at timestamptz not null default now(),
   unique (activity_id, profile_id)
+);
+
+create table if not exists public.calendar_events (
+  id uuid primary key default gen_random_uuid(),
+  owner_profile_id uuid not null references public.profiles(id) on delete cascade,
+  titulo text not null,
+  descripcion text,
+  fecha date not null,
+  hora time,
+  lugar text,
+  visibilidad text not null default 'personal'
+    check (visibilidad in ('publico', 'personal')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.calendar_events enable row level security;
+grant select, insert, update, delete on public.calendar_events to authenticated;
+
+drop policy if exists "calendar_events_read" on public.calendar_events;
+create policy "calendar_events_read"
+on public.calendar_events
+for select
+using (
+  auth.uid() is not null
+  and (
+    visibilidad = 'publico'
+    or exists (
+      select 1
+      from public.profiles p
+      where p.id = calendar_events.owner_profile_id
+        and p.auth_user_id = auth.uid()
+    )
+  )
+);
+
+drop policy if exists "calendar_events_owner_manage" on public.calendar_events;
+create policy "calendar_events_owner_manage"
+on public.calendar_events
+for all
+to authenticated
+using (
+  exists (
+    select 1
+    from public.profiles p
+    where p.id = calendar_events.owner_profile_id
+      and p.auth_user_id = auth.uid()
+      and p.role in ('admin', 'volunteer')
+      and p.active = true
+  )
+)
+with check (
+  exists (
+    select 1
+    from public.profiles p
+    where p.id = calendar_events.owner_profile_id
+      and p.auth_user_id = auth.uid()
+      and p.role in ('admin', 'volunteer')
+      and p.active = true
+  )
 );
 
 create unique index if not exists profiles_auth_user_id_unique
@@ -416,3 +478,150 @@ using (
       and (storage.foldername(name))[1] = p.id::text
   )
 );
+
+create table if not exists public.audit_logs (
+  id uuid primary key default gen_random_uuid(),
+  actor_profile_id uuid,
+  actor_name text not null default 'Usuario desconocido',
+  actor_email text not null default '',
+  actor_role text not null default 'unknown'
+    check (actor_role in ('admin', 'volunteer', 'guest', 'unknown')),
+  action text not null,
+  entity_type text not null
+    check (entity_type in ('activity', 'participant')),
+  entity_id uuid,
+  entity_name text,
+  details jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists audit_logs_created_at_idx
+  on public.audit_logs (created_at desc);
+create index if not exists audit_logs_actor_profile_id_idx
+  on public.audit_logs (actor_profile_id);
+create index if not exists audit_logs_entity_type_idx
+  on public.audit_logs (entity_type);
+
+alter table public.audit_logs enable row level security;
+
+drop policy if exists "audit_logs_admin_read" on public.audit_logs;
+create policy "audit_logs_admin_read"
+on public.audit_logs
+for select
+using (
+  auth.uid() is not null
+  and public.is_admin_user()
+);
+
+drop policy if exists "audit_logs_admin_delete" on public.audit_logs;
+create policy "audit_logs_admin_delete"
+on public.audit_logs
+for delete
+using (
+  auth.uid() is not null
+  and public.is_admin_user()
+);
+
+grant select, delete on public.audit_logs to authenticated;
+
+create or replace function public.write_audit_log()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_actor_id uuid;
+  v_actor_name text;
+  v_actor_email text;
+  v_actor_role text;
+  v_entity_type text;
+  v_entity_id uuid;
+  v_entity_name text;
+  v_details jsonb;
+  v_action text;
+begin
+  select p.id, p.full_name, p.email, p.role
+  into v_actor_id, v_actor_name, v_actor_email, v_actor_role
+  from public.profiles p
+  where p.auth_user_id = auth.uid()
+  limit 1;
+
+  if tg_table_name = 'activities' then
+    v_entity_type := 'activity';
+    v_entity_id := coalesce(new.id, old.id);
+    v_entity_name := coalesce(new.nombre, old.nombre);
+    v_details := jsonb_strip_nulls(jsonb_build_object(
+      'fecha_inicio', coalesce(new.fecha_inicio, old.fecha_inicio),
+      'hora_inicio', coalesce(new.hora_inicio, old.hora_inicio),
+      'ubicacion', coalesce(new.ubicacion, old.ubicacion),
+      'plazas', coalesce(new.plazas, old.plazas),
+      'participantes_seleccionados', case
+        when coalesce(new.selected_participant_ids, old.selected_participant_ids) is null then 0
+        else jsonb_array_length(to_jsonb(coalesce(new.selected_participant_ids, old.selected_participant_ids)))
+      end,
+      'asistencias_registradas', case
+        when coalesce(new.attendance_by_participant, old.attendance_by_participant) is null then 0
+        else (
+          select count(*)
+          from jsonb_each(coalesce(new.attendance_by_participant, old.attendance_by_participant)::jsonb)
+          where value <> '"pending"'::jsonb
+        )
+      end
+    ));
+    if tg_op = 'UPDATE' and new.attendance_by_participant is distinct from old.attendance_by_participant then
+      v_action := 'UPDATE_attendance';
+    elsif tg_op = 'UPDATE' and new.selected_participant_ids is distinct from old.selected_participant_ids then
+      v_action := 'UPDATE_selection';
+    else
+      v_action := tg_op || '_activity';
+    end if;
+  else
+    v_entity_type := 'participant';
+    v_entity_id := coalesce(new.id, old.id);
+    v_entity_name := trim(concat_ws(' ', coalesce(new.nombre, old.nombre), coalesce(new.apellidos, old.apellidos)));
+    v_details := jsonb_strip_nulls(jsonb_build_object(
+      'email', coalesce(new.email, old.email),
+      'dni', coalesce(new.dni, old.dni),
+      'telefono', coalesce(new.telefono, old.telefono),
+      'fecha_nacimiento', coalesce(new.fecha_nacimiento, old.fecha_nacimiento)
+    ));
+    v_action := tg_op || '_participant';
+  end if;
+
+  insert into public.audit_logs (
+    actor_profile_id,
+    actor_name,
+    actor_email,
+    actor_role,
+    action,
+    entity_type,
+    entity_id,
+    entity_name,
+    details
+  )
+  values (
+    v_actor_id,
+    coalesce(v_actor_name, 'Usuario desconocido'),
+    coalesce(v_actor_email, ''),
+    coalesce(v_actor_role, 'unknown'),
+    v_action,
+    v_entity_type,
+    v_entity_id,
+    v_entity_name,
+    coalesce(v_details, '{}'::jsonb)
+  );
+
+  return coalesce(new, old);
+end;
+$$;
+
+drop trigger if exists audit_activities_changes on public.activities;
+create trigger audit_activities_changes
+after insert or update or delete on public.activities
+for each row execute function public.write_audit_log();
+
+drop trigger if exists audit_participants_changes on public.participants;
+create trigger audit_participants_changes
+after insert or update or delete on public.participants
+for each row execute function public.write_audit_log();

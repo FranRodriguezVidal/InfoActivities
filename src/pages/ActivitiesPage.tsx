@@ -40,6 +40,7 @@ export function ActivitiesPage() {
     nombre: '',
     descripcion: '',
     fechaInicio: '',
+    horaInicio: '09:00',
     ubicacion: '',
     plazas: '20',
     coverImage: '',
@@ -47,8 +48,14 @@ export function ActivitiesPage() {
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    const action = location.state as { editActivityId?: string; deleteActivityId?: string } | null;
+    const action = location.state as { editActivityId?: string; deleteActivityId?: string; createActivity?: boolean } | null;
     if (!action) return;
+
+    if (action.createActivity) {
+      openCreateModal();
+      navigate('/activities', { replace: true, state: null });
+      return;
+    }
 
     const target = activities.find((activity) =>
       activity.id === (action.editActivityId ?? action.deleteActivityId),
@@ -69,7 +76,7 @@ export function ActivitiesPage() {
 
   const openCreateModal = () => {
     setEditingActivityId(null);
-    setForm({ nombre: '', descripcion: '', fechaInicio: '', ubicacion: '', plazas: '20', coverImage: '' });
+    setForm({ nombre: '', descripcion: '', fechaInicio: '', horaInicio: '09:00', ubicacion: '', plazas: '20', coverImage: '' });
     setIsCreateModalOpen(true);
   };
 
@@ -79,6 +86,7 @@ export function ActivitiesPage() {
       nombre: activity.nombre,
       descripcion: activity.descripcion,
       fechaInicio: activity.fechaInicio,
+      horaInicio: activity.horaInicio ?? '09:00',
       ubicacion: activity.ubicacion,
       plazas: String(activity.plazas),
       coverImage: activity.coverImage ?? '',
@@ -217,17 +225,27 @@ export function ActivitiesPage() {
                   descripcion: form.descripcion.trim(),
                   fechaInicio: form.fechaInicio,
                   fechaFin: form.fechaInicio,
+                  horaInicio: form.horaInicio,
                   ubicacion: form.ubicacion.trim(),
                   plazas: Number(form.plazas) || 0,
                   coverImage: form.coverImage,
                 };
 
                 if (editingActivityId) {
-                  updateActivity(editingActivityId, activityChanges);
-                  setSelectedActivityId(editingActivityId);
-                  setForm({ nombre: '', descripcion: '', fechaInicio: '', ubicacion: '', plazas: '20', coverImage: '' });
-                  setEditingActivityId(null);
-                  setIsCreateModalOpen(false);
+                  void (async () => {
+                    setIsSubmitting(true);
+                    try {
+                      await updateActivity(editingActivityId, activityChanges);
+                      setSelectedActivityId(editingActivityId);
+                      setForm({ nombre: '', descripcion: '', fechaInicio: '', horaInicio: '09:00', ubicacion: '', plazas: '20', coverImage: '' });
+                      setEditingActivityId(null);
+                      setIsCreateModalOpen(false);
+                    } catch (error) {
+                      setFormError(error instanceof Error ? error.message : 'No se pudo actualizar la actividad.');
+                    } finally {
+                      setIsSubmitting(false);
+                    }
+                  })();
                   return;
                 }
 
@@ -242,7 +260,7 @@ export function ActivitiesPage() {
                     });
 
                     setSelectedActivityId(newActivity.id);
-                    setForm({ nombre: '', descripcion: '', fechaInicio: '', ubicacion: '', plazas: '20', coverImage: '' });
+                    setForm({ nombre: '', descripcion: '', fechaInicio: '', horaInicio: '09:00', ubicacion: '', plazas: '20', coverImage: '' });
                     setIsCreateModalOpen(false);
                   } catch (error) {
                     const message = error instanceof Error ? error.message : 'No se pudo crear la actividad.';
@@ -269,6 +287,10 @@ export function ActivitiesPage() {
               <label>
                 <span>Fecha inicio</span>
                 <input type="date" value={form.fechaInicio} onChange={(event) => setForm({ ...form, fechaInicio: event.target.value })} />
+              </label>
+              <label>
+                <span>Hora inicio</span>
+                <input type="time" value={form.horaInicio} onChange={(event) => setForm({ ...form, horaInicio: event.target.value })} />
               </label>
               <label className="activity-cover-field">
                 <span>Imagen de portada</span>
@@ -407,7 +429,7 @@ export function ActivitiesPage() {
                       </span>
                       <span>
                         <CalendarDays size={14} />
-                        {formatDate(activity.fechaInicio)}
+                        {formatDate(activity.fechaInicio)} · {activity.horaInicio || '09:00'}
                       </span>
                     </div>
 

@@ -32,7 +32,7 @@ export function GuestPage() {
               <ul>
                 <li>Ubicación: {activity.ubicacion}</li>
                 <li>Plazas: {activity.plazas}</li>
-                <li>Fecha: {activity.fechaInicio}</li>
+                <li>Fecha: {activity.fechaInicio} · {activity.horaInicio || '09:00'}</li>
               </ul>
             </article>
           ))}

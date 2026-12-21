@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
+    "jspdf": "^4.2.1",
     "lucide-react": "^1.89.0",
     "papaparse": "^5.7.1",
     "pg": "^8.23.1",

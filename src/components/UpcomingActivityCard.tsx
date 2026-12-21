@@ -38,7 +38,7 @@ export function UpcomingActivityCard({ activities, compact = false }: UpcomingAc
       <div className="upcoming-activity-copy">
         <h3>{upcomingActivity.nombre}</h3>
         <div className="upcoming-activity-title-line">
-          <span className="upcoming-inline-fact"><CalendarDays size={14} /> {formatDate(upcomingActivity.fechaInicio)}</span>
+          <span className="upcoming-inline-fact"><CalendarDays size={14} /> {formatDate(upcomingActivity.fechaInicio)} · {upcomingActivity.horaInicio || '09:00'}</span>
           <span className="upcoming-inline-fact"><MapPin size={14} /> {upcomingActivity.ubicacion || 'Sin ubicación'}</span>
         </div>
       </div>

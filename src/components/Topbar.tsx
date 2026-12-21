@@ -1,4 +1,4 @@
-import { ChevronDown, LayoutDashboard, LogOut, UserCircle2 } from 'lucide-react';
+import { CalendarDays, ChevronDown, FileClock, LayoutDashboard, LogOut, UserCircle2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
@@ -37,6 +37,8 @@ export function Topbar() {
   const status = demoMode ? 'GOOD' : 'AVERAGE';
   const isHome = location.pathname === '/' || location.pathname === '/inicio';
   const isProfile = location.pathname === '/profile';
+  const isCalendar = location.pathname === '/calendar';
+  const isRecords = location.pathname === '/records';
 
   const statusKey = status as keyof typeof statusMessages;
   const randomText = useMemo(
@@ -109,6 +111,20 @@ export function Topbar() {
                 <UserCircle2 size={16} />
                 Mi perfil
               </Link>
+              {(user.role === 'admin' || user.role === 'volunteer') && (
+                <Link to="/calendar" onClick={() => setMenuOpen(false)} className={isCalendar ? 'menu-item-active' : ''}>
+                  <span className={`menu-indicator ${isCalendar ? 'active' : ''}`} aria-hidden="true" />
+                  <CalendarDays size={16} />
+                  Calendario
+                </Link>
+              )}
+              {user.role === 'admin' && (
+                <Link to="/records" onClick={() => setMenuOpen(false)} className={isRecords ? 'menu-item-active' : ''}>
+                  <span className={`menu-indicator ${isRecords ? 'active' : ''}`} aria-hidden="true" />
+                  <FileClock size={16} />
+                  Registros
+                </Link>
+              )}
               <button type="button" onClick={handleSignOut} className="logout-button">
                 <LogOut size={16} />
                 Cerrar sesión

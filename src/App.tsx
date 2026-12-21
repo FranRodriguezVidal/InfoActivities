@@ -11,6 +11,8 @@ import { GuestPage } from './pages/GuestPage';
 import { LoginPage } from './pages/LoginPage';
 import { ParticipantsPage } from './pages/ParticipantsPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { CalendarPage } from './pages/CalendarPage';
+import { RecordsPage } from './pages/RecordsPage';
 
 function AppShell() {
   const { user, showSessionWarning, dismissSessionWarning } = useAppContext();
@@ -88,6 +90,22 @@ function AppShell() {
               }
             />
             <Route path="/profile" element={<ProfilePage />} />
+            <Route
+              path="/calendar"
+              element={
+                <ProtectedRoute allowedRoles={['admin', 'volunteer']}>
+                  <CalendarPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/records"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <RecordsPage />
+                </ProtectedRoute>
+              }
+            />
             <Route
               path="/config"
               element={
