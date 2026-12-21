@@ -87,6 +87,25 @@ function getAge(fechaNacimiento?: string): number | null {
   return age >= 0 ? age : null;
 }
 
+function getAdultBirthdayNotice(fechaNacimiento?: string): string | null {
+  if (!fechaNacimiento || getAge(fechaNacimiento) !== 17) return null;
+
+  const birthDate = new Date(`${fechaNacimiento}T00:00:00`);
+  if (Number.isNaN(birthDate.getTime())) return null;
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const birthdayThisYear = new Date(today.getFullYear(), birthDate.getMonth(), birthDate.getDate());
+
+  if (birthdayThisYear <= today) return null;
+
+  const daysUntilBirthday = Math.round((birthdayThisYear.getTime() - today.getTime()) / 86400000);
+  if (daysUntilBirthday === 1) return 'Cumple 18 mañana';
+  if (daysUntilBirthday <= 7) return 'Cumple 18 esta semana';
+  if (birthdayThisYear.getMonth() === today.getMonth()) return 'Cumple 18 este mes';
+  return 'Cumple 18 este año';
+}
+
 export function ParticipantsPage() {
   const { participants, createParticipant, updateParticipant, deleteParticipant } = useAppContext();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -422,9 +441,14 @@ export function ParticipantsPage() {
                       const age = getAge(participant.fechaNacimiento);
                       if (age === null) return <span className="status-badge info">Edad no disponible</span>;
                       return (
-                        <span className={`status-badge ${age >= 18 ? 'success' : 'warning'}`}>
-                          {age >= 18 ? 'Mayor de edad' : 'Menor de edad'} · {age} años
-                        </span>
+                        <>
+                          <span className={`status-badge ${age >= 18 ? 'success' : 'warning'}`}>
+                            {age >= 18 ? 'Mayor de edad' : 'Menor de edad'} · {age} años
+                          </span>
+                              {getAdultBirthdayNotice(participant.fechaNacimiento) && (
+                                <span className="status-badge birthday-soon-badge">{getAdultBirthdayNotice(participant.fechaNacimiento)}</span>
+                              )}
+                        </>
                       );
                     })()}
                   </div>
