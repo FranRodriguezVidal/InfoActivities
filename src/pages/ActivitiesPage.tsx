@@ -308,7 +308,7 @@ export function ActivitiesPage() {
               </label>
               <label className="activity-description-field">
                 <span>Descripción</span>
-                <textarea value={form.descripcion} onChange={(event) => setForm({ ...form, descripcion: event.target.value })} rows={4} />
+                <textarea value={form.descripcion} onChange={(event) => setForm({ ...form, descripcion: event.target.value })} rows={3} />
               </label>
 
               {formError && <div className="form-error-message full-span-field">{formError}</div>}

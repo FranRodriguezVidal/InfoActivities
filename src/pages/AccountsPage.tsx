@@ -5,7 +5,7 @@ import { useAppContext } from '../context/AppContext';
 import type { Profile, Role } from '../types';
 
 export function AccountsPage() {
-  const { profiles, createAccount, updateProfileByAdmin, deleteProfileByAdmin } = useAppContext();
+  const { user, profiles, createAccount, updateProfileByAdmin, deleteProfileByAdmin } = useAppContext();
   const [form, setForm] = useState({ fullName: '', lastName: '', email: '', password: '', role: 'volunteer' as Role, active: true });
   const [search, setSearch] = useState('');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -212,6 +212,11 @@ export function AccountsPage() {
                   <small>{profile.email}</small>
                 </div>
                 <div className="account-actions">
+                  {user?.id === profile.id && (
+                    <span className="current-user-warning">
+                      Eres tú · cuidado, podrías perder el acceso
+                    </span>
+                  )}
                   <span className={`status-badge ${profile.role === 'admin' ? 'info' : profile.active ? 'success' : 'fail'}`}>
                     {profile.role === 'admin' ? 'Admin' : profile.active ? 'Activa' : 'Inactiva'}
                   </span>

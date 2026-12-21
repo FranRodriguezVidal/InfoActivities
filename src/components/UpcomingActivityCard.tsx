@@ -5,9 +5,10 @@ import { formatDate } from '../utils/format';
 
 interface UpcomingActivityCardProps {
   activities: Activity[];
+  compact?: boolean;
 }
 
-export function UpcomingActivityCard({ activities }: UpcomingActivityCardProps) {
+export function UpcomingActivityCard({ activities, compact = false }: UpcomingActivityCardProps) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
@@ -20,7 +21,7 @@ export function UpcomingActivityCard({ activities }: UpcomingActivityCardProps) 
 
   if (!upcomingActivity) {
     return (
-      <section className="upcoming-activity-card empty">
+      <section className={`upcoming-activity-card empty ${compact ? 'compact' : ''}`}>
         <div className="upcoming-activity-icon"><Radio size={20} /></div>
         <div>
           <span className="upcoming-activity-label">Actividad en directo</span>
@@ -32,15 +33,14 @@ export function UpcomingActivityCard({ activities }: UpcomingActivityCardProps) 
   }
 
   return (
-    <section className="upcoming-activity-card">
+    <section className={`upcoming-activity-card ${compact ? 'compact' : ''}`}>
       <div className="upcoming-activity-icon"><Radio size={20} /></div>
       <div className="upcoming-activity-copy">
-        <span className="upcoming-activity-label">Actividad en directo · Próxima actividad</span>
         <h3>{upcomingActivity.nombre}</h3>
-        <div className="upcoming-activity-meta">
-          <span><CalendarDays size={15} /> {formatDate(upcomingActivity.fechaInicio)}</span>
-          <span><MapPin size={15} /> {upcomingActivity.ubicacion || 'Sin ubicación'}</span>
-          <span><Users size={15} /> {upcomingActivity.plazas} plazas</span>
+        <div className="upcoming-activity-title-line">
+          <span className="upcoming-inline-fact"><CalendarDays size={14} /> {formatDate(upcomingActivity.fechaInicio)}</span>
+          <span className="upcoming-inline-fact"><MapPin size={14} /> {upcomingActivity.ubicacion || 'Sin ubicación'}</span>
+          <span className="upcoming-activity-capacity"><Users size={14} /> {upcomingActivity.plazas} plazas</span>
         </div>
       </div>
       <div className="upcoming-activity-actions">

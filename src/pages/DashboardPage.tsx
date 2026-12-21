@@ -26,7 +26,7 @@ export function DashboardPage() {
         </div>
       </div>
 
-      <div className="stats-grid stats-grid-compact">
+      <div className={`stats-grid stats-grid-compact ${user.role === 'volunteer' ? 'volunteer-dashboard-grid' : ''}`}>
         {cards.filter((card) => card.visible).map(({ title, description, icon: Icon, href }) => (
           <Link key={title} to={href} className="stat-card stat-card-link">
             <div className="card-head">
@@ -36,9 +36,12 @@ export function DashboardPage() {
             <p>{description}</p>
           </Link>
         ))}
+        {user.role === 'volunteer' && (
+          <UpcomingActivityCard activities={activities} compact />
+        )}
       </div>
 
-      <UpcomingActivityCard activities={activities} />
+      {user.role === 'admin' && <UpcomingActivityCard activities={activities} />}
 
     </div>
   );

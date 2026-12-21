@@ -229,11 +229,23 @@ async function getSupabaseSessionAccessToken(): Promise<string> {
   }
 
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-  if (sessionError || !sessionData.session?.access_token) {
+  if (sessionError || !sessionData.session) {
     throw new Error('No hay sesión válida del administrador para gestionar usuarios. Inicia sesión de nuevo e inténtalo otra vez.');
   }
 
-  return sessionData.session.access_token;
+  const expiresAt = sessionData.session.expires_at ?? 0;
+  const shouldRefresh = expiresAt <= Math.floor(Date.now() / 1000) + 60;
+
+  if (!shouldRefresh && sessionData.session.access_token) {
+    return sessionData.session.access_token;
+  }
+
+  const { data: refreshedData, error: refreshError } = await supabase.auth.refreshSession();
+  if (refreshError || !refreshedData.session?.access_token) {
+    throw new Error('La sesión ha caducado. Cierra sesión, vuelve a iniciar sesión e inténtalo de nuevo.');
+  }
+
+  return refreshedData.session.access_token;
 }
 
 async function loadParticipantsFromSupabase(): Promise<Participant[]> {

@@ -349,19 +349,19 @@ export function ParticipantsPage() {
               </button>
               <button
                 type="button"
-                className={`sort-button ${sortMode === 'birth-asc' ? 'active' : ''}`}
-                onClick={() => setSortMode('birth-asc')}
-                title="Fecha nacimiento pequeña a grande"
-                aria-label="Fecha nacimiento pequeña a grande"
+                className={`sort-button ${sortMode === 'birth-desc' ? 'active' : ''}`}
+                onClick={() => setSortMode('birth-desc')}
+                title="Ordenar de menor a mayor"
+                aria-label="Ordenar por edad de menor a mayor"
               >
                 <Minus size={14} />
               </button>
               <button
                 type="button"
-                className={`sort-button ${sortMode === 'birth-desc' ? 'active' : ''}`}
-                onClick={() => setSortMode('birth-desc')}
-                title="Fecha nacimiento grande a pequeña"
-                aria-label="Fecha nacimiento grande a pequeña"
+                className={`sort-button ${sortMode === 'birth-asc' ? 'active' : ''}`}
+                onClick={() => setSortMode('birth-asc')}
+                title="Ordenar de mayor a menor"
+                aria-label="Ordenar por edad de mayor a menor"
               >
                 <Plus size={14} />
               </button>
