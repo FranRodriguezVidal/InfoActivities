@@ -209,7 +209,7 @@ export function ActivitiesPage() {
   };
 
   return (
-    <div className="page-shell">
+    <div className="page-shell activities-page">
       <div className="page-header split-header">
         <div>
           <h2>Actividades</h2>

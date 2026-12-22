@@ -1281,6 +1281,12 @@ a { color: inherit; text-decoration: none; }
 .activity-list-panel {
   margin-top: 10px;
 }
+.activities-page {
+  padding-top: 12px;
+}
+.activities-page > .page-header {
+  margin-bottom: 8px;
+}
 .activity-list-panel .activity-header-with-tabs {
   margin-bottom: 10px;
 }
@@ -1876,7 +1882,7 @@ button.secondary-button.back-link-button {
 }
 .activity-list-content {
   padding: 18px;
-  max-height: 382px;
+  max-height: 350px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
