@@ -1726,7 +1726,8 @@ button.secondary-button.back-link-button {
 .activity-detail-page {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
+  padding-top: 14px;
 }
 .activity-detail-page > .page-header {
   margin-bottom: 0;
@@ -1737,7 +1738,7 @@ button.secondary-button.back-link-button {
   gap: 12px;
   flex: 1;
   width: auto;
-  padding: 10px 12px;
+  padding: 8px 10px;
   border: 1px solid rgba(148, 163, 184, 0.22);
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.72);
@@ -1882,7 +1883,7 @@ button.secondary-button.back-link-button {
 }
 .activity-list-content {
   padding: 18px;
-  max-height: 350px;
+  max-height: 382px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
