@@ -2791,6 +2791,60 @@ button.secondary-button.back-link-button {
   .activity-detail-header-actions {
     width: 100%;
   }
+  .activity-detail-summary {
+    flex-wrap: wrap;
+  }
+  .activity-detail-summary-content {
+    min-width: min(520px, 100%);
+  }
+  .activity-detail-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+  .activity-detail-actions .management-button {
+    flex: 1;
+  }
+  .activity-detail-back-button {
+    margin-left: auto;
+  }
+  .activity-list-content {
+    max-height: calc(100dvh - 410px);
+    min-height: 300px;
+  }
+}
+
+@media (min-width: 1440px) {
+  .page-shell {
+    max-width: 1540px;
+  }
+  .activity-detail-page {
+    max-width: 1540px;
+  }
+  .activity-list-content {
+    max-height: 410px;
+  }
+  .activity-card {
+    min-height: 330px;
+  }
+  .activity-card-cover {
+    height: 150px;
+  }
+}
+
+@media (min-width: 1920px) {
+  .page-shell,
+  .activity-detail-page {
+    max-width: 1760px;
+  }
+  .activity-list-content {
+    max-height: 500px;
+  }
+  .activity-list-wrapper {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .activity-detail-summary {
+    padding: 12px 16px;
+  }
 }
 
 @media (max-width: 640px) {
