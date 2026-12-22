@@ -107,12 +107,13 @@ function getAdultBirthdayNotice(fechaNacimiento?: string): string | null {
 }
 
 export function ParticipantsPage() {
-  const { participants, createParticipant, updateParticipant, deleteParticipant } = useAppContext();
+  const { participants, activities, createParticipant, updateParticipant, deleteParticipant } = useAppContext();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState('');
   const [sortMode, setSortMode] = useState<'name-asc' | 'name-desc' | 'birth-asc' | 'birth-desc'>('name-asc');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isInfoModalOpen, setIsInfoModalOpen] = useState(false);
+  const [isStatisticsModalOpen, setIsStatisticsModalOpen] = useState(false);
   const [selectedParticipant, setSelectedParticipant] = useState<typeof participants[number] | null>(null);
   const [editingParticipantId, setEditingParticipantId] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
@@ -132,17 +133,111 @@ export function ParticipantsPage() {
   const participantStats = useMemo(() => {
     if (!selectedParticipant) return [];
 
-    const baseStats = [
-      { label: 'Compromiso', value: 82 },
-      { label: 'Asistencia', value: 90 },
-      { label: 'Participación', value: 76 },
-    ];
+    const participatedActivities = activities.filter((activity) =>
+      (activity.selectedParticipantIds ?? []).includes(selectedParticipant.id),
+    );
+    const attendance = participatedActivities.map((activity) =>
+      activity.attendanceByParticipant?.[selectedParticipant.id] ?? 'pending',
+    );
+    const attended = attendance.filter((status) => status === 'attended').length;
+    const absent = attendance.filter((status) => status === 'absent').length;
+    const resolved = attended + absent;
+    const attendanceRate = resolved ? Math.round((attended / resolved) * 100) : 0;
+    const participationRate = activities.length
+      ? Math.round((participatedActivities.length / activities.length) * 100)
+      : 0;
+    const commitmentRate = resolved
+      ? Math.round((attendanceRate * 0.8) + Math.min(participatedActivities.length, 10) * 2)
+      : 0;
 
-    return baseStats.map((stat) => ({
+    return [
+      { label: 'Compromiso', value: Math.min(commitmentRate, 100) },
+      { label: 'Asistencia', value: attendanceRate },
+      { label: 'Participación', value: participationRate },
+    ].map((stat) => ({
       ...stat,
       tone: stat.value >= 85 ? 'high' : stat.value >= 70 ? 'mid' : 'low',
     }));
-  }, [selectedParticipant]);
+  }, [activities, selectedParticipant]);
+
+  const selectedParticipantActivities = useMemo(() => {
+    if (!selectedParticipant) return [];
+    return activities
+      .filter((activity) => (activity.selectedParticipantIds ?? []).includes(selectedParticipant.id))
+      .sort((left, right) => right.fechaInicio.localeCompare(left.fechaInicio));
+  }, [activities, selectedParticipant]);
+
+  const aggregateStatistics = useMemo(() => {
+    const ages = participants.map((participant) => getAge(participant.fechaNacimiento)).filter((age): age is number => age !== null);
+    const minors = ages.filter((age) => age < 18).length;
+    const adults = ages.filter((age) => age >= 18).length;
+    const turns18 = participants.filter((participant) => getAdultBirthdayNotice(participant.fechaNacimiento)).length;
+    const withEmail = participants.filter((participant) => participant.email).length;
+    const withPhone = participants.filter((participant) => participant.telefono).length;
+    const withDocument = participants.filter((participant) => participant.dni).length;
+    const dataConsentYes = participants.filter((participant) => participant.aceptaProteccionDatos === true).length;
+    const imageConsentYes = participants.filter((participant) => participant.aceptaUsoImagen === true).length;
+    const ageBuckets = [
+      { label: '0–17', min: 0, max: 17 },
+      { label: '18–25', min: 18, max: 25 },
+      { label: '26–40', min: 26, max: 40 },
+      { label: '41–60', min: 41, max: 60 },
+      { label: '60+', min: 61, max: Infinity },
+    ].map((bucket) => ({
+      label: bucket.label,
+      value: ages.filter((age) => age >= bucket.min && age <= bucket.max).length,
+    }));
+
+    let attendanceResolved = 0;
+    let attended = 0;
+    let absent = 0;
+    let pendingAttendance = 0;
+    const uniqueParticipations = new Map<string, number>();
+
+    for (const activity of activities) {
+      for (const participantId of activity.selectedParticipantIds ?? []) {
+        uniqueParticipations.set(participantId, (uniqueParticipations.get(participantId) ?? 0) + 1);
+        const status = activity.attendanceByParticipant?.[participantId] ?? 'pending';
+        if (status === 'attended') {
+          attended += 1;
+          attendanceResolved += 1;
+        } else if (status === 'absent') {
+          absent += 1;
+          attendanceResolved += 1;
+        } else {
+          pendingAttendance += 1;
+        }
+      }
+    }
+
+    const attendanceRate = attendanceResolved ? Math.round((attended / attendanceResolved) * 100) : 0;
+    const absenceProbability = attendanceResolved ? Math.round((absent / attendanceResolved) * 100) : null;
+    const engagedParticipants = [...uniqueParticipations.values()].filter((count) => count >= 2).length;
+    const commitmentRate = participants.length
+      ? Math.round((engagedParticipants / participants.length) * 100)
+      : 0;
+
+    return {
+      total: participants.length,
+      minors,
+      adults,
+      turns18,
+      averageAge: ages.length ? Math.round(ages.reduce((sum, age) => sum + age, 0) / ages.length) : null,
+      withEmail,
+      withPhone,
+      withDocument,
+      dataConsentYes,
+      imageConsentYes,
+      ageBuckets,
+      attended,
+      absent,
+      pendingAttendance,
+      attendanceRate,
+      absenceProbability,
+      engagedParticipants,
+      commitmentRate,
+    };
+  }, [activities, participants]);
 
   const sanitizePhoneInput = (value: string) => value.replace(/\D/g, '').slice(0, 9);
   const sanitizeDocumentInput = (value: string) => value.replace(/\s+/g, '').slice(0, 9).toUpperCase();
@@ -406,7 +501,7 @@ export function ParticipantsPage() {
           <button type="button" className="icon-button-square mail-button" aria-label="Correo" title="Correo">
             <Mail size={16} />
           </button>
-          <button type="button" className="secondary-button statistics-button" onClick={() => alert('Estadísticas en construcción')}>
+          <button type="button" className="secondary-button statistics-button" onClick={() => setIsStatisticsModalOpen(true)}>
             <BarChart3 size={16} /> Estadísticas
           </button>
           <button type="button" className="secondary-button info-style-button" onClick={() => fileInputRef.current?.click()}>
@@ -813,9 +908,87 @@ export function ParticipantsPage() {
 
               <div className="activity-summary-box">
                 <span className="info-label">Actividad participada</span>
-                <strong>Taller de apoyo escolar</strong>
-                <small>Participación reciente en la actividad principal actual.</small>
+                {selectedParticipantActivities.length > 0 ? (
+                  <>
+                    <strong>{selectedParticipantActivities[0].nombre}</strong>
+                    <small>
+                      {selectedParticipantActivities.length} actividad(es) · Última: {formatDate(selectedParticipantActivities[0].fechaInicio)}
+                    </small>
+                  </>
+                ) : (
+                  <>
+                    <strong>Sin actividad seleccionada</strong>
+                    <small>Aún no existe historial real de participación.</small>
+                  </>
+                )}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isStatisticsModalOpen && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" onClick={() => setIsStatisticsModalOpen(false)}>
+          <div className="modal-card participant-statistics-modal" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <p className="eyebrow">Resumen anónimo</p>
+                <h3>Estadísticas de participantes</h3>
+              </div>
+              <button type="button" className="icon-button" onClick={() => setIsStatisticsModalOpen(false)}>×</button>
+            </div>
+
+            <p className="statistics-privacy-note">Este resumen no muestra nombres, correos ni identificadores personales.</p>
+
+            <div className="anonymous-stats-grid">
+              <div><span>Total participantes</span><strong>{aggregateStatistics.total}</strong></div>
+              <div><span>Mayores de edad</span><strong>{aggregateStatistics.adults}</strong></div>
+              <div><span>Menores de edad</span><strong>{aggregateStatistics.minors}</strong></div>
+              <div><span>Cumplen 18 este año</span><strong>{aggregateStatistics.turns18}</strong></div>
+              <div><span>Compromiso</span><strong>{aggregateStatistics.commitmentRate}%</strong></div>
+              <div><span>Edad media</span><strong>{aggregateStatistics.averageAge === null ? 'Sin datos' : `${aggregateStatistics.averageAge} años`}</strong></div>
+              <div><span>Con email</span><strong>{aggregateStatistics.withEmail}</strong></div>
+              <div><span>Con teléfono</span><strong>{aggregateStatistics.withPhone}</strong></div>
+              <div><span>Con DNI/NIE</span><strong>{aggregateStatistics.withDocument}</strong></div>
+            </div>
+
+            <div className="anonymous-stat-panels">
+              <section className="anonymous-stat-panel">
+                <h4>Distribución por edad</h4>
+                <div className="anonymous-bar-list">
+                  {aggregateStatistics.ageBuckets.map((bucket) => (
+                    <div key={bucket.label} className="anonymous-bar-row">
+                      <span>{bucket.label}</span>
+                      <div className="progress-track">
+                        <div className="progress-fill high" style={{ width: `${aggregateStatistics.total ? (bucket.value / aggregateStatistics.total) * 100 : 0}%` }} />
+                      </div>
+                      <strong>{bucket.value}</strong>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <section className="anonymous-stat-panel">
+                <h4>Asistencia y compromiso</h4>
+                <div className="anonymous-metric-list">
+                  <span>Asistencia histórica <strong>{aggregateStatistics.attendanceRate}%</strong></span>
+                  <span>Asistencias registradas <strong>{aggregateStatistics.attended}</strong></span>
+                  <span>Faltas registradas <strong>{aggregateStatistics.absent}</strong></span>
+                  <span>Pendientes de asistencia <strong>{aggregateStatistics.pendingAttendance}</strong></span>
+                  <span>Probabilidad general de faltar <strong>{aggregateStatistics.absenceProbability === null ? 'Sin datos' : `${aggregateStatistics.absenceProbability}%`}</strong></span>
+                  <span>Participantes recurrentes <strong>{aggregateStatistics.engagedParticipants}</strong></span>
+                  <span>Índice de compromiso <strong>{aggregateStatistics.commitmentRate}%</strong></span>
+                </div>
+              </section>
+
+              <section className="anonymous-stat-panel">
+                <h4>Consentimientos</h4>
+                <div className="anonymous-metric-list">
+                  <span>Aceptan protección de datos <strong>{aggregateStatistics.dataConsentYes}</strong></span>
+                  <span>Aceptan uso de imagen <strong>{aggregateStatistics.imageConsentYes}</strong></span>
+                  <span>Sin confirmar / no indicado <strong>{Math.max(0, aggregateStatistics.total - aggregateStatistics.dataConsentYes)}</strong></span>
+                </div>
+              </section>
             </div>
           </div>
         </div>

@@ -208,6 +208,15 @@ function mapActivityFromSupabase(activityData: any): Activity {
     }
   }
 
+  const authorizationByParticipant: Record<string, boolean> = {};
+  if (activityData.authorization_by_participant && typeof activityData.authorization_by_participant === 'object') {
+    for (const [participantId, value] of Object.entries(activityData.authorization_by_participant as Record<string, unknown>)) {
+      if (typeof participantId === 'string' && typeof value === 'boolean') {
+        authorizationByParticipant[participantId] = value;
+      }
+    }
+  }
+
   return {
     id: activityData.id,
     nombre: String(activityData.nombre ?? '').trim() || 'Sin nombre',
@@ -224,6 +233,7 @@ function mapActivityFromSupabase(activityData: any): Activity {
     rejectedParticipantIds,
     participantSelectionMode: activityData.participant_selection_mode === 'automatic' ? 'automatic' : 'manual',
     attendanceByParticipant,
+    authorizationByParticipant,
     createdAt: activityData.created_at ?? new Date().toISOString(),
     updatedAt: activityData.updated_at ?? activityData.created_at ?? new Date().toISOString(),
   };
@@ -1373,6 +1383,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         attendance_by_participant: payload.attendanceByParticipant && typeof payload.attendanceByParticipant === 'object'
           ? payload.attendanceByParticipant
           : {},
+        authorization_by_participant: payload.authorizationByParticipant && typeof payload.authorizationByParticipant === 'object'
+          ? payload.authorizationByParticipant
+          : {},
       };
 
       const { data, error } = await supabase
@@ -1424,6 +1437,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ...(changes.rejectedParticipantIds !== undefined ? { rejected_participant_ids: changes.rejectedParticipantIds } : {}),
         ...(changes.participantSelectionMode !== undefined ? { participant_selection_mode: changes.participantSelectionMode } : {}),
         ...(changes.attendanceByParticipant !== undefined ? { attendance_by_participant: changes.attendanceByParticipant } : {}),
+        ...(changes.authorizationByParticipant !== undefined ? { authorization_by_participant: changes.authorizationByParticipant } : {}),
         updated_at: new Date().toISOString(),
       };
 

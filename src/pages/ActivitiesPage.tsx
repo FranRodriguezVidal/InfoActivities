@@ -36,6 +36,7 @@ export function ActivitiesPage() {
   const [showDeletePassword, setShowDeletePassword] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isStatisticsModalOpen, setIsStatisticsModalOpen] = useState(false);
   const [form, setForm] = useState({
     nombre: '',
     descripcion: '',
@@ -123,6 +124,45 @@ export function ActivitiesPage() {
     return nextActivities;
   }, [activities, activityFilter, searchTerm]);
 
+  const activityStatistics = useMemo(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const pending = activities.filter((activity) => new Date(`${activity.fechaInicio}T00:00:00`) >= today).length;
+    const completed = activities.length - pending;
+    const totalCapacity = activities.reduce((sum, activity) => sum + Math.max(0, activity.plazas), 0);
+    const selected = activities.reduce((sum, activity) => sum + (activity.selectedParticipantIds?.length ?? 0), 0);
+    const waiting = activities.reduce((sum, activity) => sum + (activity.waitingParticipantIds?.length ?? 0), 0);
+    const rejected = activities.reduce((sum, activity) => sum + (activity.rejectedParticipantIds?.length ?? 0), 0);
+    const attendanceValues = activities.flatMap((activity) => Object.values(activity.attendanceByParticipant ?? {}));
+    const attended = attendanceValues.filter((status) => status === 'attended').length;
+    const absent = attendanceValues.filter((status) => status === 'absent').length;
+    const attendancePending = attendanceValues.filter((status) => status === 'pending').length;
+    const attendanceResolved = attended + absent;
+    const participationRate = totalCapacity ? Math.round((selected / totalCapacity) * 100) : 0;
+    const attendanceRate = attendanceResolved ? Math.round((attended / attendanceResolved) * 100) : 0;
+    const commitmentRate = activities.length ? Math.round((attendanceRate * 0.75) + (participationRate * 0.25)) : 0;
+    const noShowProbability = attendanceResolved ? Math.round((absent / attendanceResolved) * 100) : null;
+
+    return {
+      total: activities.length,
+      pending,
+      completed,
+      totalCapacity,
+      selected,
+      waiting,
+      rejected,
+      attended,
+      absent,
+      attendancePending,
+      participationRate,
+      attendanceRate,
+      commitmentRate,
+      noShowProbability,
+      averageCapacity: activities.length ? Math.round(totalCapacity / activities.length) : 0,
+      averageSelected: activities.length ? Math.round(selected / activities.length) : 0,
+    };
+  }, [activities]);
+
   const totalPages = Math.max(1, Math.ceil(filteredActivities.length / pageSize));
 
   const currentPageActivities = useMemo(() => {
@@ -175,7 +215,7 @@ export function ActivitiesPage() {
           <h2>Actividades</h2>
         </div>
         <div className="button-group">
-          <button type="button" className="secondary-button statistics-button" onClick={() => undefined}>
+          <button type="button" className="secondary-button statistics-button" onClick={() => setIsStatisticsModalOpen(true)}>
             <BarChart3 size={16} /> Estadísticas
           </button>
           <button type="button" className="primary-button" onClick={openCreateModal}>
@@ -497,6 +537,60 @@ export function ActivitiesPage() {
           </>
         )}
       </section>
+
+      {isStatisticsModalOpen && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" onClick={() => setIsStatisticsModalOpen(false)}>
+          <div className="modal-card participant-statistics-modal" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <p className="eyebrow">Resumen anónimo</p>
+                <h3>Estadísticas de actividades</h3>
+              </div>
+              <button type="button" className="icon-button" onClick={() => setIsStatisticsModalOpen(false)}>×</button>
+            </div>
+
+            <p className="statistics-privacy-note">Métricas globales agregadas. No se muestran nombres de participantes.</p>
+            <div className="anonymous-stats-grid">
+              <div><span>Total actividades</span><strong>{activityStatistics.total}</strong></div>
+              <div><span>Pendientes</span><strong>{activityStatistics.pending}</strong></div>
+              <div><span>Realizadas</span><strong>{activityStatistics.completed}</strong></div>
+              <div><span>Compromiso</span><strong>{activityStatistics.commitmentRate}%</strong></div>
+              <div><span>Ocupación</span><strong>{activityStatistics.participationRate}%</strong></div>
+              <div><span>Asistencia</span><strong>{activityStatistics.attendanceRate}%</strong></div>
+              <div><span>Plazas totales</span><strong>{activityStatistics.totalCapacity}</strong></div>
+              <div><span>Probabilidad de faltar</span><strong>{activityStatistics.noShowProbability === null ? 'Sin datos' : `${activityStatistics.noShowProbability}%`}</strong></div>
+            </div>
+
+            <div className="anonymous-stat-panels">
+              <section className="anonymous-stat-panel">
+                <h4>Participantes</h4>
+                <div className="anonymous-metric-list">
+                  <span>Seleccionados <strong>{activityStatistics.selected}</strong></span>
+                  <span>En lista de espera <strong>{activityStatistics.waiting}</strong></span>
+                  <span>Rechazados <strong>{activityStatistics.rejected}</strong></span>
+                  <span>Media seleccionados/actividad <strong>{activityStatistics.averageSelected}</strong></span>
+                </div>
+              </section>
+              <section className="anonymous-stat-panel">
+                <h4>Asistencia</h4>
+                <div className="anonymous-metric-list">
+                  <span>Asistencias registradas <strong>{activityStatistics.attended}</strong></span>
+                  <span>Faltas registradas <strong>{activityStatistics.absent}</strong></span>
+                  <span>Pendientes <strong>{activityStatistics.attendancePending}</strong></span>
+                </div>
+              </section>
+              <section className="anonymous-stat-panel">
+                <h4>Capacidad</h4>
+                <div className="anonymous-metric-list">
+                  <span>Plazas ofrecidas <strong>{activityStatistics.totalCapacity}</strong></span>
+                  <span>Media plazas/actividad <strong>{activityStatistics.averageCapacity}</strong></span>
+                  <span>Plazas ocupadas <strong>{activityStatistics.selected}</strong></span>
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+      )}
 
       {activityToDelete && (
         <div className="modal-overlay" role="dialog" aria-modal="true" onClick={closeDeleteModal}>

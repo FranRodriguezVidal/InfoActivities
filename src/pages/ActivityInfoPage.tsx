@@ -1,4 +1,4 @@
-import { ArrowLeft, CalendarDays, CheckCircle2, ClipboardCheck, Clock3, FileUp, GitCompareArrows, Info, ListChecks, Mail, MapPin, Pencil, Sparkles, Trash2, UserRoundCheck, UserRoundX, UsersRound, UserX } from 'lucide-react';
+import { ArrowLeft, CalendarDays, CheckCircle2, ClipboardCheck, Clock3, FileUp, GitCompareArrows, Info, ListChecks, Mail, MapPin, Pencil, Plus, Sparkles, Trash2, UserRoundCheck, UserRoundX, UsersRound, UserX } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useRef, useState } from 'react';
 import { useAppContext } from '../context/AppContext';
@@ -6,6 +6,21 @@ import { findParticipantDuplicateMatch, normalizeParticipantRow, parseCsvFile, p
 import { formatDate } from '../utils/format';
 
 type ActivityList = 'participants' | 'selected' | 'attendance' | 'waiting' | 'rejected';
+
+function isMinor(fechaNacimiento?: string): boolean {
+  if (!fechaNacimiento) return false;
+  const birthDate = new Date(`${fechaNacimiento}T00:00:00`);
+  if (Number.isNaN(birthDate.getTime())) return false;
+  const today = new Date();
+  let age = today.getFullYear() - birthDate.getFullYear();
+  if (
+    today.getMonth() < birthDate.getMonth() ||
+    (today.getMonth() === birthDate.getMonth() && today.getDate() < birthDate.getDate())
+  ) {
+    age -= 1;
+  }
+  return age < 18;
+}
 
 export function ActivityInfoPage() {
   const { activityId } = useParams();
@@ -16,6 +31,14 @@ export function ActivityInfoPage() {
   const [isImporting, setIsImporting] = useState(false);
   const [participantInfo, setParticipantInfo] = useState<(typeof participants)[number] | null>(null);
   const [isUpdatingSelection, setIsUpdatingSelection] = useState(false);
+  const [compareMode, setCompareMode] = useState(false);
+  const [compareIds, setCompareIds] = useState<Set<string>>(new Set());
+  const [comparisonOpen, setComparisonOpen] = useState(false);
+  const [comparisonSort, setComparisonSort] = useState<'commitment-desc' | 'commitment-asc' | 'attendance-desc' | 'attendance-asc' | 'absence-desc' | 'absence-asc'>('commitment-desc');
+  const [isParticipantModalOpen, setIsParticipantModalOpen] = useState(false);
+  const [participantForm, setParticipantForm] = useState({ nombre: '', apellidos: '', dni: '', email: '', telefono: '', fechaNacimiento: '' });
+  const [participantFormError, setParticipantFormError] = useState('');
+  const [isCreatingParticipant, setIsCreatingParticipant] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const activity = activities.find((item) => item.id === activityId);
 
@@ -50,6 +73,65 @@ export function ActivityInfoPage() {
     ...rejectedIds,
   ]);
   const activityParticipants = participants.filter((participant) => activityParticipantIds.has(participant.id));
+  const visibleParticipants = activeList === 'participants'
+    ? activityParticipants
+    : activeList === 'selected'
+      ? selectedParticipants
+      : activeList === 'waiting'
+        ? waitingParticipants
+        : rejectedParticipants;
+
+  const getComparisonMetrics = (participantId: string) => {
+    let attended = 0;
+    let absent = 0;
+    let pending = 0;
+    let participations = 0;
+
+    for (const currentActivity of activities) {
+      if (!(currentActivity.selectedParticipantIds ?? []).includes(participantId)) continue;
+      participations += 1;
+      const status = currentActivity.attendanceByParticipant?.[participantId] ?? 'pending';
+      if (status === 'attended') attended += 1;
+      else if (status === 'absent') absent += 1;
+      else pending += 1;
+    }
+
+    const resolved = attended + absent;
+    const attendanceRate = resolved > 0 ? Math.round((attended / resolved) * 100) : 0;
+    const noShowProbability = resolved > 0 ? Math.round((absent / resolved) * 100) : null;
+    const commitment = resolved > 0
+      ? Math.round((attended * 100 / Math.max(1, resolved)) * 0.8 + Math.min(participations, 10) * 2)
+      : Math.min(participations * 5, 20);
+
+    return { attended, absent, pending, participations, attendanceRate, noShowProbability, commitment: Math.min(commitment, 100) };
+  };
+
+  const comparedParticipants = participants
+    .filter((participant) => compareIds.has(participant.id))
+    .map((participant) => ({ participant, metrics: getComparisonMetrics(participant.id) }))
+    .sort((left, right) => {
+      if (comparisonSort === 'commitment-asc') return left.metrics.commitment - right.metrics.commitment;
+      if (comparisonSort === 'attendance-desc') return right.metrics.attendanceRate - left.metrics.attendanceRate;
+      if (comparisonSort === 'attendance-asc') return left.metrics.attendanceRate - right.metrics.attendanceRate;
+      if (comparisonSort === 'absence-desc') return (right.metrics.noShowProbability ?? -1) - (left.metrics.noShowProbability ?? -1);
+      if (comparisonSort === 'absence-asc') return (left.metrics.noShowProbability ?? 101) - (right.metrics.noShowProbability ?? 101);
+      return right.metrics.commitment - left.metrics.commitment;
+    });
+
+  const toggleCompareParticipant = (participantId: string) => {
+    setCompareIds((current) => {
+      const next = new Set(current);
+      if (next.has(participantId)) next.delete(participantId);
+      else next.add(participantId);
+      return next;
+    });
+  };
+
+  const openComparison = (participantIds: string[]) => {
+    setCompareIds(new Set(participantIds));
+    setComparisonOpen(true);
+    setCompareMode(false);
+  };
 
   const persistParticipantList = async (
     participantId: string,
@@ -120,6 +202,51 @@ export function ActivityInfoPage() {
       });
     } finally {
       setIsUpdatingSelection(false);
+    }
+  };
+
+  const createAndAttachParticipant = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setParticipantFormError('');
+    if (!participantForm.nombre.trim() || !participantForm.apellidos.trim() || !participantForm.email.trim() || !participantForm.fechaNacimiento) {
+      setParticipantFormError('Nombre, apellidos, email y fecha de nacimiento son obligatorios.');
+      return;
+    }
+    if (participantForm.dni && !/^(?:[0-9]{8}|[XYZ][0-9]{7})[A-Z]$/.test(participantForm.dni.toUpperCase())) {
+      setParticipantFormError('El documento debe ser un DNI o NIE válido.');
+      return;
+    }
+
+    setIsCreatingParticipant(true);
+    try {
+      const participantPayload = {
+        nombre: participantForm.nombre.trim(),
+        apellidos: participantForm.apellidos.trim(),
+        email: participantForm.email.trim().toLowerCase(),
+        dni: participantForm.dni.trim().toUpperCase(),
+        telefono: participantForm.telefono.replace(/\D/g, '').slice(0, 9),
+        fechaNacimiento: participantForm.fechaNacimiento,
+      };
+      const existing = findParticipantDuplicateMatch(participantPayload, participants);
+      const participant = existing
+        ? await updateParticipant(existing.id, {
+            ...participantPayload,
+            extras: existing.extras,
+          })
+        : await createParticipant(participantPayload);
+      await updateActivity(activity.id, {
+        participantIds: [...activityParticipantIds, participant.id],
+        selectedParticipantIds: [...selectedIds],
+        waitingParticipantIds: [...waitingIds],
+        rejectedParticipantIds: [...rejectedIds],
+      });
+      setIsParticipantModalOpen(false);
+      setParticipantForm({ nombre: '', apellidos: '', dni: '', email: '', telefono: '', fechaNacimiento: '' });
+      setActiveList('participants');
+    } catch (error) {
+      setParticipantFormError(error instanceof Error ? error.message : 'No se pudo crear el participante.');
+    } finally {
+      setIsCreatingParticipant(false);
     }
   };
 
@@ -351,6 +478,11 @@ export function ActivityInfoPage() {
 
         <div className="activity-selection-toolbar">
           <span>Selección</span>
+          {activeList === 'participants' && (
+            <button type="button" className="management-button create-participant-button" onClick={() => setIsParticipantModalOpen(true)}>
+              <Plus size={14} /> Crear participante
+            </button>
+          )}
           {activeList === 'selected' ? (
             <>
               <button
@@ -416,9 +548,29 @@ export function ActivityInfoPage() {
               </button>
             </>
           )}
-          <button type="button" className="management-button compare-button" onClick={() => undefined}>
-            <GitCompareArrows size={14} /> Comparar
-          </button>
+          {!compareMode ? (
+            <button type="button" className="management-button compare-button" onClick={() => {
+              setCompareMode(true);
+              setCompareIds(new Set());
+            }}>
+              <GitCompareArrows size={14} /> Comparar
+            </button>
+          ) : (
+            <>
+              <button type="button" className="management-button compare-button" onClick={() => openComparison([...compareIds])} disabled={compareIds.size < 2}>
+                <GitCompareArrows size={14} /> Comparar participantes ({compareIds.size})
+              </button>
+              <button type="button" className="management-button compare-button" onClick={() => openComparison(visibleParticipants.map((participant) => participant.id))} disabled={visibleParticipants.length < 2}>
+                <GitCompareArrows size={14} /> Comparar todos
+              </button>
+              <button type="button" className="secondary-button" onClick={() => {
+                setCompareMode(false);
+                setCompareIds(new Set());
+              }}>
+                Cancelar
+              </button>
+            </>
+          )}
           <button type="button" className="management-button delete-button" onClick={() => void removeAllParticipants()} disabled={isUpdatingSelection || activityParticipantIds.size === 0}>
             <Trash2 size={14} /> Eliminar todos
           </button>
@@ -436,7 +588,12 @@ export function ActivityInfoPage() {
                 : activeList === 'waiting'
                   ? waitingParticipants
                   : rejectedParticipants).map((participant) => (
-              <div key={participant.id} className="list-row activity-participant-row">
+              <div key={participant.id} className={`list-row activity-participant-row ${compareMode && compareIds.has(participant.id) ? 'comparison-selected' : ''}`}>
+                {compareMode && (
+                  <label className="compare-checkbox" onClick={(event) => event.stopPropagation()}>
+                    <input type="checkbox" checked={compareIds.has(participant.id)} onChange={() => toggleCompareParticipant(participant.id)} aria-label={`Comparar a ${participant.nombre} ${participant.apellidos}`} />
+                  </label>
+                )}
                 <div className="participant-avatar-mini">
                   {participant.nombre.charAt(0)}{participant.apellidos.charAt(0)}
                 </div>
@@ -444,6 +601,21 @@ export function ActivityInfoPage() {
                   <strong>{participant.nombre} {participant.apellidos}</strong>
                   <small>{participant.email || 'Sin email'}</small>
                 </div>
+                {isMinor(participant.fechaNacimiento) && (
+                  <label className="minor-authorization-check">
+                    <input
+                      type="checkbox"
+                      checked={activity.authorizationByParticipant?.[participant.id] ?? false}
+                      onChange={(event) => void updateActivity(activity.id, {
+                        authorizationByParticipant: {
+                          ...(activity.authorizationByParticipant ?? {}),
+                          [participant.id]: event.target.checked,
+                        },
+                      })}
+                    />
+                    <span>Posee autorización ({activity.authorizationByParticipant?.[participant.id] ? 'SÍ' : 'NO'})</span>
+                  </label>
+                )}
                 <div className="activity-participant-actions">
                   {activeList === 'participants' && (
                     <span className={`activity-participant-state ${selectedIds.has(participant.id) ? 'selected' : waitingIds.has(participant.id) ? 'waiting' : rejectedIds.has(participant.id) ? 'rejected' : 'pending'}`}>
@@ -507,6 +679,30 @@ export function ActivityInfoPage() {
         </div>
       </section>
 
+      {isParticipantModalOpen && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" onClick={() => setIsParticipantModalOpen(false)}>
+          <div className="modal-card participant-modal-card" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Crear participante en la actividad</h3>
+              <button type="button" className="icon-button" onClick={() => setIsParticipantModalOpen(false)}>×</button>
+            </div>
+            <form className="modal-form two-column-form" onSubmit={createAndAttachParticipant}>
+              <label><span>Nombre</span><input value={participantForm.nombre} onChange={(event) => setParticipantForm({ ...participantForm, nombre: event.target.value })} /></label>
+              <label><span>Apellidos</span><input value={participantForm.apellidos} onChange={(event) => setParticipantForm({ ...participantForm, apellidos: event.target.value })} /></label>
+              <label><span>DNI o NIE (opcional)</span><input value={participantForm.dni} maxLength={9} onChange={(event) => setParticipantForm({ ...participantForm, dni: event.target.value.replace(/\s+/g, '').slice(0, 9).toUpperCase() })} placeholder="Ej: 12345678Z o X1234567L" /></label>
+              <label><span>Teléfono (opcional)</span><input inputMode="numeric" maxLength={9} value={participantForm.telefono} onChange={(event) => setParticipantForm({ ...participantForm, telefono: event.target.value.replace(/\D/g, '').slice(0, 9) })} placeholder="9 dígitos" /></label>
+              <label><span>Email</span><input type="email" value={participantForm.email} onChange={(event) => setParticipantForm({ ...participantForm, email: event.target.value })} /></label>
+              <label className="full-span-field"><span>Fecha de nacimiento</span><input type="date" value={participantForm.fechaNacimiento} onChange={(event) => setParticipantForm({ ...participantForm, fechaNacimiento: event.target.value })} /></label>
+              {participantFormError && <div className="form-error-message full-span-field">{participantFormError}</div>}
+              <div className="modal-actions full-span-actions">
+                <button type="button" className="secondary-button" onClick={() => setIsParticipantModalOpen(false)}>Cancelar</button>
+                <button type="submit" className="primary-button" disabled={isCreatingParticipant}>{isCreatingParticipant ? 'Creando...' : 'Crear y añadir'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {participantInfo && (
         <div className="modal-overlay" role="dialog" aria-modal="true" onClick={() => setParticipantInfo(null)}>
           <div className="modal-card participant-mini-info-modal" onClick={(event) => event.stopPropagation()}>
@@ -519,6 +715,62 @@ export function ActivityInfoPage() {
               <div className="info-cell"><span className="info-label">Teléfono</span><strong>{participantInfo.telefono || 'No indicado'}</strong></div>
               <div className="info-cell"><span className="info-label">Fecha de nacimiento</span><strong>{participantInfo.fechaNacimiento ? formatDate(participantInfo.fechaNacimiento) : 'No indicada'}</strong></div>
               <div className="info-cell"><span className="info-label">DNI / NIE</span><strong>{participantInfo.dni || 'No indicado'}</strong></div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {comparisonOpen && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" onClick={() => setComparisonOpen(false)}>
+          <div className="modal-card participant-comparison-modal" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <p className="eyebrow">Comparativa histórica</p>
+                <h3>{comparedParticipants.length} participantes</h3>
+              </div>
+              <button type="button" className="icon-button" onClick={() => setComparisonOpen(false)}>×</button>
+            </div>
+
+            <div className="comparison-filter-row">
+              <label>
+                <span>Ordenar por</span>
+                <select value={comparisonSort} onChange={(event) => setComparisonSort(event.target.value as typeof comparisonSort)}>
+                  <option value="commitment-desc">Más compromiso</option>
+                  <option value="commitment-asc">Menos compromiso</option>
+                  <option value="attendance-desc">Más asistencia</option>
+                  <option value="attendance-asc">Menos asistencia</option>
+                  <option value="absence-desc">Mayor probabilidad de faltar</option>
+                  <option value="absence-asc">Menor probabilidad de faltar</option>
+                </select>
+              </label>
+              <p>El compromiso combina asistencia histórica y participación en actividades. Sin datos, se marca el indicador como no calculable.</p>
+            </div>
+
+            <div className="comparison-list">
+              {comparedParticipants.map(({ participant, metrics }, index) => (
+                <div key={participant.id} className="comparison-card">
+                  <div className="comparison-rank">#{index + 1}</div>
+                  <div className="comparison-person">
+                    <strong>{participant.nombre} {participant.apellidos}</strong>
+                    <small>{participant.email || 'Sin email'}</small>
+                  </div>
+                  <div className="comparison-stat">
+                    <span>Compromiso</span>
+                    <strong>{metrics.commitment}%</strong>
+                    <div className="progress-track"><div className="progress-fill high" style={{ width: `${metrics.commitment}%` }} /></div>
+                  </div>
+                  <div className="comparison-stat">
+                    <span>Asistencia</span>
+                    <strong>{metrics.attendanceRate}%</strong>
+                    <small>{metrics.attended} sí · {metrics.absent} no · {metrics.pending} pendiente</small>
+                  </div>
+                  <div className="comparison-stat">
+                    <span>Prob. de faltar</span>
+                    <strong>{metrics.noShowProbability === null ? 'Sin datos' : `${metrics.noShowProbability}%`}</strong>
+                    <small>{metrics.participations} actividad(es)</small>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>

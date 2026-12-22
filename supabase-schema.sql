@@ -51,6 +51,7 @@ alter table public.activities add column if not exists waiting_participant_ids t
 alter table public.activities add column if not exists rejected_participant_ids text[] not null default array[]::text[];
 alter table public.activities add column if not exists participant_selection_mode text not null default 'manual' check (participant_selection_mode in ('manual', 'automatic'));
 alter table public.activities add column if not exists attendance_by_participant jsonb not null default '{}'::jsonb;
+alter table public.activities add column if not exists authorization_by_participant jsonb not null default '{}'::jsonb;
 
 create table if not exists public.activity_assignments (
   id uuid primary key default gen_random_uuid(),

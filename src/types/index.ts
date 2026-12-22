@@ -57,6 +57,7 @@ export interface Activity {
   rejectedParticipantIds?: string[];
   participantSelectionMode?: 'manual' | 'automatic';
   attendanceByParticipant?: Record<string, ActivityAttendanceStatus>;
+  authorizationByParticipant?: Record<string, boolean>;
   createdAt: string;
   updatedAt: string;
 }
