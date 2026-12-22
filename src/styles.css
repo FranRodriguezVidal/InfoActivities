@@ -2811,6 +2811,46 @@ button.secondary-button.back-link-button {
     max-height: calc(100dvh - 410px);
     min-height: 300px;
   }
+  .page-header {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .button-group-wide,
+  .button-group,
+  .records-export-actions {
+    width: 100%;
+  }
+  .button-group-wide > *,
+  .records-export-actions > * {
+    flex: 1 1 auto;
+  }
+  .participants-page,
+  .records-page,
+  .calendar-page {
+    height: auto;
+    min-height: calc(100dvh - 86px);
+    overflow: visible;
+  }
+  .participants-list-panel > .list-table,
+  .records-table-wrap {
+    max-height: min(52dvh, 430px);
+  }
+  .anonymous-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .anonymous-stat-panels {
+    grid-template-columns: 1fr;
+  }
+  .calendar-view-month .calendar-day {
+    min-height: 74px;
+  }
+  .records-toolbar {
+    align-items: stretch;
+  }
+  .records-search,
+  .records-export-actions {
+    flex-basis: 100%;
+  }
 }
 
 @media (min-width: 1440px) {
@@ -2829,6 +2869,26 @@ button.secondary-button.back-link-button {
   .activity-card-cover {
     height: 150px;
   }
+  .topbar {
+    padding-left: max(28px, calc((100vw - 1540px) / 2 + 28px));
+    padding-right: max(28px, calc((100vw - 1540px) / 2 + 28px));
+  }
+  .stats-grid-compact,
+  .dashboard-panels-compact {
+    gap: 22px;
+  }
+  .anonymous-stats-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .records-table-wrap {
+    max-height: 390px;
+  }
+  .calendar-day {
+    min-height: 90px;
+  }
+  .participants-list-panel > .list-table {
+    max-height: calc((80px + 10px) * 5);
+  }
 }
 
 @media (min-width: 1920px) {
@@ -2844,6 +2904,22 @@ button.secondary-button.back-link-button {
   }
   .activity-detail-summary {
     padding: 12px 16px;
+  }
+  .topbar {
+    padding-left: max(28px, calc((100vw - 1760px) / 2 + 28px));
+    padding-right: max(28px, calc((100vw - 1760px) / 2 + 28px));
+  }
+  .stats-grid-compact {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .calendar-day {
+    min-height: 105px;
+  }
+  .records-table-wrap {
+    max-height: 480px;
+  }
+  .participants-list-panel > .list-table {
+    max-height: calc((80px + 10px) * 6);
   }
 }
 
