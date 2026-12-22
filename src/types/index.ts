@@ -31,6 +31,9 @@ export interface Participant {
   email?: string;
   telefono?: string;
   fechaNacimiento?: string;
+  aceptaProteccionDatos?: boolean;
+  aceptaUsoImagen?: boolean;
+  extras?: Record<string, unknown>;
   validation?: ParticipantValidationStatus;
   createdAt: string;
   updatedAt: string;
@@ -48,7 +51,11 @@ export interface Activity {
   ubicacion: string;
   plazas: number;
   coverImage?: string;
+  participantIds?: string[];
   selectedParticipantIds?: string[];
+  waitingParticipantIds?: string[];
+  rejectedParticipantIds?: string[];
+  participantSelectionMode?: 'manual' | 'automatic';
   attendanceByParticipant?: Record<string, ActivityAttendanceStatus>;
   createdAt: string;
   updatedAt: string;

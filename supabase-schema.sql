@@ -46,6 +46,10 @@ create table if not exists public.activities (
 alter table public.activities add column if not exists cover_image text;
 alter table public.activities add column if not exists hora_inicio time;
 alter table public.activities add column if not exists selected_participant_ids text[] not null default array[]::text[];
+alter table public.activities add column if not exists participant_ids text[] not null default array[]::text[];
+alter table public.activities add column if not exists waiting_participant_ids text[] not null default array[]::text[];
+alter table public.activities add column if not exists rejected_participant_ids text[] not null default array[]::text[];
+alter table public.activities add column if not exists participant_selection_mode text not null default 'manual' check (participant_selection_mode in ('manual', 'automatic'));
 alter table public.activities add column if not exists attendance_by_participant jsonb not null default '{}'::jsonb;
 
 create table if not exists public.activity_assignments (
@@ -147,6 +151,9 @@ drop policy if exists "participants_admin_manage" on public.participants;
 
 alter table public.participants add column if not exists dni text;
 alter table public.participants add column if not exists telefono text;
+alter table public.participants add column if not exists acepta_proteccion_datos boolean;
+alter table public.participants add column if not exists acepta_uso_imagen boolean;
+alter table public.participants add column if not exists extras jsonb not null default '{}'::jsonb;
 drop policy if exists "activities_admin_manage" on public.activities;
 drop policy if exists "activities_role_read" on public.activities;
 drop policy if exists "activities_guest_assigned_only" on public.activities;
@@ -580,11 +587,19 @@ begin
     v_entity_type := 'participant';
     v_entity_id := coalesce(new.id, old.id);
     v_entity_name := trim(concat_ws(' ', coalesce(new.nombre, old.nombre), coalesce(new.apellidos, old.apellidos)));
+      'participantes_en_espera',
+    jsonb_array_length(to_jsonb(coalesce(new.waiting_participant_ids, old.waiting_participant_ids))),
+      'participantes_rechazados',
+    jsonb_array_length(to_jsonb(coalesce(new.rejected_participant_ids, old.rejected_participant_ids))), coalesce(new.apellidos, old.apellidos)));
+      'modo_seleccion', coalesce(new.participant_selection_mode, old.participant_selection_mode), coalesce(new.apellidos, old.apellidos)));
     v_details := jsonb_strip_nulls(jsonb_build_object(
       'email', coalesce(new.email, old.email),
       'dni', coalesce(new.dni, old.dni),
       'telefono', coalesce(new.telefono, old.telefono),
-      'fecha_nacimiento', coalesce(new.fecha_nacimiento, old.fecha_nacimiento)
+      'fecha_nacimiento', coalesce(new.fecha_nacimiento, old.fecha_nacimiento),
+      'acepta_proteccion_datos', coalesce(new.acepta_proteccion_datos, old.acepta_proteccion_datos),
+      'acepta_uso_imagen', coalesce(new.acepta_uso_imagen, old.acepta_uso_imagen),
+      'datos_adicionales', coalesce(new.extras, old.extras)
     ));
     v_action := tg_op || '_participant';
   end if;

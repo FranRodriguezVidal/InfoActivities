@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { ArrowDownUp, ArrowLeft, ArrowUpAZ, BarChart3, Check, Eye, EyeOff, FileUp, Info, Mail, Minus, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { ArrowDownUp, ArrowLeft, ArrowUpAZ, BarChart3, Check, Eye, EyeOff, FileUp, Info, LoaderCircle, Mail, Minus, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 import { findParticipantDuplicateMatch, normalizeParticipantRow, parseCsvFile, parseXlsxFile } from '../services/importExport';
@@ -120,7 +120,13 @@ export function ParticipantsPage() {
   const [deletePassword, setDeletePassword] = useState('');
   const [showDeletePassword, setShowDeletePassword] = useState(false);
   const [deleteParticipantId, setDeleteParticipantId] = useState<string | null>(null);
-  const [importPreview, setImportPreview] = useState<Array<{ row: Record<string, unknown>; participant: Partial<typeof participants[number]>; validation: any }>>([]);
+  const [importPreview, setImportPreview] = useState<Array<{ row: Record<string, unknown>; participant: Partial<typeof participants[number]>; validation: ReturnType<typeof normalizeParticipantRow>['validation'] & { duplicate: boolean; duplicateMatchId: string | null } }>>([]);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [importFileName, setImportFileName] = useState('');
+  const [importError, setImportError] = useState('');
+  const [isImporting, setIsImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState(0);
+  const [importResult, setImportResult] = useState<{ created: number; merged: number; invalid: number; failed: number } | null>(null);
   const [form, setForm] = useState({ nombre: '', apellidos: '', dni: '', telefono: '', email: '', fechaNacimiento: '' });
 
   const participantStats = useMemo(() => {
@@ -284,30 +290,108 @@ export function ParticipantsPage() {
 
     try {
       const rows = isCsv ? await parseCsvFile(file) : isXlsx ? await parseXlsxFile(file) : await parseCsvFile(file);
-      const preview = rows
-        .map((row) => {
-          const normalized = normalizeParticipantRow(row as Record<string, unknown>);
-          const duplicateMatch = findParticipantDuplicateMatch(normalized.participant, participants);
+      const preview = rows.map((row) => {
+        const normalized = normalizeParticipantRow(row as Record<string, unknown>);
+        const duplicateMatch = findParticipantDuplicateMatch(normalized.participant, participants);
 
-          return {
-            row,
-            participant: normalized.participant,
-            validation: {
-              ...normalized.validation,
-              duplicate: Boolean(duplicateMatch),
-              duplicateMatchId: duplicateMatch?.id ?? null,
-            },
-          };
-        })
-        .filter((item) => item.validation?.valid || item.validation?.duplicate);
-
+        return {
+          row,
+          participant: normalized.participant,
+          validation: {
+            ...normalized.validation,
+            duplicate: Boolean(duplicateMatch),
+            duplicateMatchId: duplicateMatch?.id ?? null,
+          },
+        };
+      });
+      setImportFileName(file.name);
+      setImportError(preview.length === 0 ? 'El archivo no contiene filas válidas para importar.' : '');
+      setImportProgress(0);
+      setImportResult(null);
       setImportPreview(preview);
+      setIsImportModalOpen(true);
     } catch (error) {
-      console.error(error);
       setImportPreview([]);
+      setImportFileName(file.name);
+      setImportError(error instanceof Error ? error.message : 'No se pudo leer el archivo.');
+      setImportResult(null);
+      setIsImportModalOpen(true);
     } finally {
       event.target.value = '';
     }
+  };
+
+  const closeImportModal = () => {
+    if (isImporting) return;
+    setIsImportModalOpen(false);
+    setImportPreview([]);
+    setImportFileName('');
+    setImportError('');
+    setImportProgress(0);
+    setImportResult(null);
+  };
+
+  const handleConfirmImport = async () => {
+    if (isImporting || importPreview.length === 0) return;
+
+    setIsImporting(true);
+    setImportError('');
+    setImportProgress(0);
+    setImportResult(null);
+
+    let workingParticipants = [...participants];
+    let created = 0;
+    let merged = 0;
+    let invalid = 0;
+    let failed = 0;
+
+    for (let index = 0; index < importPreview.length; index += 1) {
+      const item = importPreview[index];
+      setImportProgress(index + 1);
+
+      if (!item.validation.valid) {
+        invalid += 1;
+        continue;
+      }
+
+      try {
+        const existing = findParticipantDuplicateMatch(item.participant, workingParticipants);
+        if (existing) {
+          const mergedParticipant = await updateParticipant(existing.id, {
+            nombre: item.participant.nombre || existing.nombre,
+            apellidos: item.participant.apellidos || existing.apellidos,
+            email: item.participant.email || existing.email,
+            telefono: item.participant.telefono || existing.telefono,
+            dni: item.participant.dni || existing.dni,
+            fechaNacimiento: item.participant.fechaNacimiento || existing.fechaNacimiento,
+            aceptaProteccionDatos: item.participant.aceptaProteccionDatos ?? existing.aceptaProteccionDatos,
+            aceptaUsoImagen: item.participant.aceptaUsoImagen ?? existing.aceptaUsoImagen,
+            extras: { ...(existing.extras ?? {}), ...(item.participant.extras ?? {}) },
+          });
+          workingParticipants = workingParticipants.map((participant) => participant.id === existing.id ? mergedParticipant : participant);
+          merged += 1;
+        } else {
+          const createdParticipant = await createParticipant({
+            nombre: item.participant.nombre ?? '',
+            apellidos: item.participant.apellidos ?? '',
+            email: item.participant.email,
+            telefono: item.participant.telefono,
+            dni: item.participant.dni,
+            fechaNacimiento: item.participant.fechaNacimiento,
+            aceptaProteccionDatos: item.participant.aceptaProteccionDatos,
+            aceptaUsoImagen: item.participant.aceptaUsoImagen,
+            extras: item.participant.extras,
+          });
+          workingParticipants = [createdParticipant, ...workingParticipants];
+          created += 1;
+        }
+      } catch {
+        failed += 1;
+      }
+    }
+
+    setImportResult({ created, merged, invalid, failed });
+    setIsImporting(false);
   };
 
   return (
@@ -386,43 +470,6 @@ export function ParticipantsPage() {
               </button>
             </div>
           </div>
-          {importPreview.length > 0 && (
-            <div className="import-preview-panel">
-              <div className="block-header">
-                <strong>Vista previa del archivo importado</strong>
-              </div>
-              <div className="import-preview-list">
-                {importPreview.slice(0, 8).map((item, index) => (
-                  <div key={`${index}-${item.participant.nombre ?? 'row'}`} className="import-preview-item">
-                    <div className="import-preview-name">
-                      <strong>{item.participant.nombre || 'Sin nombre'} {item.participant.apellidos || ''}</strong>
-                    </div>
-                    <div className="validation-row">
-                      <span className={`validation-chip ${item.validation?.duplicate ? 'ok' : item.validation?.nombre ? 'ok' : 'error'}`}>
-                        {item.validation?.duplicate || item.validation?.nombre ? <Check size={12} /> : <X size={12} />} Nombre
-                      </span>
-                      <span className={`validation-chip ${item.validation?.duplicate ? 'ok' : item.validation?.apellidos ? 'ok' : 'error'}`}>
-                        {item.validation?.duplicate || item.validation?.apellidos ? <Check size={12} /> : <X size={12} />} Apellidos
-                      </span>
-                      <span className={`validation-chip ${item.validation?.duplicate ? 'ok' : item.validation?.email ? 'ok' : 'error'}`}>
-                        {item.validation?.duplicate || item.validation?.email ? <Check size={12} /> : <X size={12} />} Email
-                      </span>
-                      <span className={`validation-chip ${item.validation?.duplicate ? 'ok' : item.validation?.telefono ? 'ok' : 'error'}`}>
-                        {item.validation?.duplicate || item.validation?.telefono ? <Check size={12} /> : <X size={12} />} Teléfono
-                      </span>
-                      <span className={`validation-chip ${item.validation?.duplicate ? 'ok' : item.validation?.fechaNacimiento ? 'ok' : 'error'}`}>
-                        {item.validation?.duplicate || item.validation?.fechaNacimiento ? <Check size={12} /> : <X size={12} />} Fecha
-                      </span>
-                    </div>
-                    {item.validation?.duplicate && (
-                      <small className="duplicate-note">Duplicado detectado: se fusionará con un participante existente.</small>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
           {deleteError && (
             <div className="form-error-message full-span-field" style={{ marginBottom: '12px' }}>{deleteError}</div>
           )}
@@ -474,6 +521,87 @@ export function ParticipantsPage() {
           </div>
         </section>
       </div>
+
+      {isImportModalOpen && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" onClick={closeImportModal}>
+          <div className="modal-card participant-import-modal" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <p className="eyebrow">Importación inteligente</p>
+                <h3>{importFileName || 'Participantes'}</h3>
+              </div>
+              <button type="button" className="icon-button" onClick={closeImportModal} disabled={isImporting}>×</button>
+            </div>
+
+            {importError && <div className="form-error-message">{importError}</div>}
+
+            {isImporting ? (
+              <div className="import-progress-shell">
+                <LoaderCircle className="spin" size={30} />
+                <strong>Importando {importProgress} de {importPreview.length} participantes</strong>
+                <div className="import-progress-track">
+                  <div className="import-progress-fill" style={{ width: `${importPreview.length ? (importProgress / importPreview.length) * 100 : 0}%` }} />
+                </div>
+                <span>Se validan, crean o fusionan uno a uno.</span>
+              </div>
+            ) : importResult ? (
+              <div className="import-result-shell">
+                <div className="success-box">Importación terminada.</div>
+                <div className="import-result-grid">
+                  <span><strong>{importResult.created}</strong> creados</span>
+                  <span><strong>{importResult.merged}</strong> fusionados</span>
+                  <span><strong>{importResult.invalid}</strong> revisados/no válidos</span>
+                  <span><strong>{importResult.failed}</strong> con error</span>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="import-preview-summary">
+                  <span><strong>{importPreview.length}</strong> filas detectadas</span>
+                  <span><strong>{importPreview.filter((item) => item.validation.valid).length}</strong> listas para importar</span>
+                  <span><strong>{importPreview.filter((item) => item.validation.duplicate).length}</strong> duplicados detectados</span>
+                  <span><strong>{importPreview.filter((item) => !item.validation.valid).length}</strong> necesitan revisión</span>
+                </div>
+                <div className="import-preview-list participant-import-preview-list">
+                  {importPreview.map((item, index) => (
+                    <div key={`${index}-${item.participant.email ?? item.participant.nombre ?? 'row'}`} className="import-preview-item">
+                      <div className="import-preview-name">
+                        <strong>{item.participant.nombre || 'Sin nombre'} {item.participant.apellidos || ''}</strong>
+                        <small>{item.participant.email || 'Sin email'}</small>
+                      </div>
+                      <div className="validation-row">
+                        <span className={`validation-chip ${item.validation.nombre ? 'ok' : 'error'}`}>{item.validation.nombre ? <Check size={12} /> : <X size={12} />} Nombre</span>
+                        <span className={`validation-chip ${item.validation.email ? 'ok' : 'error'}`}>{item.validation.email ? <Check size={12} /> : <X size={12} />} Email</span>
+                        <span className={`validation-chip ${item.validation.telefono ? 'ok' : 'error'}`}>{item.validation.telefono ? <Check size={12} /> : <X size={12} />} Teléfono</span>
+                        <span className={`validation-chip ${item.validation.fechaNacimiento ? 'ok' : 'error'}`}>{item.validation.fechaNacimiento ? <Check size={12} /> : <X size={12} />} Fecha</span>
+                        <span className={`validation-chip ${item.participant.aceptaProteccionDatos === undefined ? 'error' : item.participant.aceptaProteccionDatos ? 'ok' : 'error'}`}>
+                          Protección: {item.participant.aceptaProteccionDatos === undefined ? 'sin dato' : item.participant.aceptaProteccionDatos ? 'sí' : 'no'}
+                        </span>
+                        <span className={`validation-chip ${item.participant.aceptaUsoImagen === undefined ? 'error' : item.participant.aceptaUsoImagen ? 'ok' : 'error'}`}>
+                          Imagen: {item.participant.aceptaUsoImagen === undefined ? 'sin dato' : item.participant.aceptaUsoImagen ? 'sí' : 'no'}
+                        </span>
+                      </div>
+                      {item.validation.duplicate && <small className="duplicate-note">Se fusionará con un participante existente.</small>}
+                      {item.validation.issues.length > 0 && <small className="import-issue-note">{item.validation.issues.join(' ')}</small>}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            <div className="modal-actions">
+              <button type="button" className="secondary-button" onClick={closeImportModal} disabled={isImporting}>
+                {importResult ? 'Cerrar' : 'Cancelar'}
+              </button>
+              {!importResult && (
+                <button type="button" className="primary-button" onClick={() => void handleConfirmImport()} disabled={isImporting || !importPreview.some((item) => item.validation.valid)}>
+                  {isImporting ? 'Importando...' : 'Confirmar importación'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {deleteParticipantId && (
         <div className="modal-overlay" role="dialog" aria-modal="true" onClick={() => resetForm()}>
@@ -647,6 +775,20 @@ export function ParticipantsPage() {
                 <span className="info-label">Edad</span>
                 <strong>{getAge(selectedParticipant.fechaNacimiento) !== null ? `${getAge(selectedParticipant.fechaNacimiento)} años` : 'No disponible'}</strong>
               </div>
+              <div className="info-cell">
+                <span className="info-label">Protección de datos</span>
+                <strong>{selectedParticipant.aceptaProteccionDatos === undefined ? 'No indicado' : selectedParticipant.aceptaProteccionDatos ? 'Sí' : 'No'}</strong>
+              </div>
+              <div className="info-cell">
+                <span className="info-label">Uso de imagen</span>
+                <strong>{selectedParticipant.aceptaUsoImagen === undefined ? 'No indicado' : selectedParticipant.aceptaUsoImagen ? 'Sí' : 'No'}</strong>
+              </div>
+              {Object.entries(selectedParticipant.extras ?? {}).map(([label, value]) => (
+                <div key={label} className="info-cell">
+                  <span className="info-label">{label}</span>
+                  <strong>{String(value)}</strong>
+                </div>
+              ))}
             </div>
 
             <div className="participant-metrics-panel">

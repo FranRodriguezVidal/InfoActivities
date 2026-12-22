@@ -1,4 +1,4 @@
-import { ArrowLeft, CalendarDays, CheckCircle2, ClipboardCheck, Clock3, FileUp, MapPin, Pencil, Trash2, UserRoundX, UsersRound, UserX } from 'lucide-react';
+import { ArrowLeft, CalendarDays, CheckCircle2, ClipboardCheck, Clock3, FileUp, GitCompareArrows, Info, ListChecks, Mail, MapPin, Pencil, Sparkles, Trash2, UserRoundCheck, UserRoundX, UsersRound, UserX } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useRef, useState } from 'react';
 import { useAppContext } from '../context/AppContext';
@@ -10,10 +10,12 @@ type ActivityList = 'participants' | 'selected' | 'attendance' | 'waiting' | 're
 export function ActivityInfoPage() {
   const { activityId } = useParams();
   const navigate = useNavigate();
-  const { user, activities, participants, createParticipant, updateActivity } = useAppContext();
+  const { user, activities, participants, createParticipant, updateParticipant, updateActivity } = useAppContext();
   const [activeList, setActiveList] = useState<ActivityList>('participants');
   const [importMessage, setImportMessage] = useState('');
   const [isImporting, setIsImporting] = useState(false);
+  const [participantInfo, setParticipantInfo] = useState<(typeof participants)[number] | null>(null);
+  const [isUpdatingSelection, setIsUpdatingSelection] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const activity = activities.find((item) => item.id === activityId);
 
@@ -36,7 +38,121 @@ export function ActivityInfoPage() {
   }
 
   const selectedIds = new Set(activity.selectedParticipantIds ?? []);
+  const waitingIds = new Set(activity.waitingParticipantIds ?? []);
+  const rejectedIds = new Set(activity.rejectedParticipantIds ?? []);
   const selectedParticipants = participants.filter((participant) => selectedIds.has(participant.id));
+  const waitingParticipants = participants.filter((participant) => waitingIds.has(participant.id));
+  const rejectedParticipants = participants.filter((participant) => rejectedIds.has(participant.id));
+  const activityParticipantIds = new Set([
+    ...(activity.participantIds ?? []),
+    ...selectedIds,
+    ...waitingIds,
+    ...rejectedIds,
+  ]);
+  const activityParticipants = participants.filter((participant) => activityParticipantIds.has(participant.id));
+
+  const persistParticipantList = async (
+    participantId: string,
+    destination: 'selected' | 'waiting' | 'rejected' | 'unselect' | 'remove',
+  ) => {
+    setIsUpdatingSelection(true);
+    try {
+      const nextSelected = new Set(selectedIds);
+      const nextWaiting = new Set(waitingIds);
+      const nextRejected = new Set(rejectedIds);
+      nextSelected.delete(participantId);
+      nextWaiting.delete(participantId);
+      nextRejected.delete(participantId);
+
+      if (destination === 'selected') nextSelected.add(participantId);
+      if (destination === 'waiting') nextWaiting.add(participantId);
+      if (destination === 'rejected') nextRejected.add(participantId);
+
+      await updateActivity(activity.id, {
+        participantIds: destination === 'remove'
+          ? [...activityParticipantIds].filter((id) => id !== participantId)
+          : [...activityParticipantIds],
+        selectedParticipantIds: [...nextSelected],
+        waitingParticipantIds: [...nextWaiting],
+        rejectedParticipantIds: [...nextRejected],
+        participantSelectionMode: 'manual',
+      });
+    } finally {
+      setIsUpdatingSelection(false);
+    }
+  };
+
+  const applyAutomaticSelection = async () => {
+    const eligibleIds = [...selectedIds, ...waitingIds];
+    const uniqueEligibleIds = [...new Set(eligibleIds)];
+    const ordered = uniqueEligibleIds.sort((leftId, rightId) => {
+      const left = participants.find((participant) => participant.id === leftId);
+      const right = participants.find((participant) => participant.id === rightId);
+      return String(left?.createdAt ?? '').localeCompare(String(right?.createdAt ?? ''));
+    });
+    const nextSelected = ordered.slice(0, Math.max(0, activity.plazas));
+    const nextWaiting = ordered.slice(Math.max(0, activity.plazas));
+
+    setIsUpdatingSelection(true);
+    try {
+      await updateActivity(activity.id, {
+        participantIds: [...activityParticipantIds],
+        selectedParticipantIds: nextSelected,
+        waitingParticipantIds: nextWaiting,
+        rejectedParticipantIds: [...rejectedIds],
+        participantSelectionMode: 'automatic',
+      });
+    } finally {
+      setIsUpdatingSelection(false);
+    }
+  };
+
+  const removeAllParticipants = async () => {
+    if (activityParticipantIds.size === 0) return;
+    setIsUpdatingSelection(true);
+    try {
+      await updateActivity(activity.id, {
+        participantIds: [],
+        selectedParticipantIds: [],
+        waitingParticipantIds: [],
+        rejectedParticipantIds: [],
+        participantSelectionMode: 'manual',
+      });
+    } finally {
+      setIsUpdatingSelection(false);
+    }
+  };
+
+  const deselectAllParticipants = async () => {
+    if (selectedIds.size === 0) return;
+    setIsUpdatingSelection(true);
+    try {
+      await updateActivity(activity.id, {
+        participantIds: [...activityParticipantIds],
+        selectedParticipantIds: [],
+        waitingParticipantIds: [...waitingIds],
+        rejectedParticipantIds: [...rejectedIds],
+        participantSelectionMode: 'manual',
+      });
+    } finally {
+      setIsUpdatingSelection(false);
+    }
+  };
+
+  const restoreCurrentListToPending = async () => {
+    setIsUpdatingSelection(true);
+    try {
+      await updateActivity(activity.id, {
+        participantIds: [...activityParticipantIds],
+        selectedParticipantIds: [...selectedIds],
+        waitingParticipantIds: activeList === 'waiting' ? [] : [...waitingIds],
+        rejectedParticipantIds: activeList === 'rejected' ? [] : [...rejectedIds],
+        participantSelectionMode: 'manual',
+      });
+    } finally {
+      setIsUpdatingSelection(false);
+    }
+  };
 
   const handleParticipantImport = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -48,36 +164,81 @@ export function ActivityInfoPage() {
     try {
       const isCsv = file.name.toLowerCase().endsWith('.csv');
       const rows = isCsv ? await parseCsvFile(file) : await parseXlsxFile(file);
-      const importedIds = new Set<string>(activity.selectedParticipantIds ?? []);
+      const importedIds = new Set<string>([
+        ...(activity.selectedParticipantIds ?? []),
+        ...(activity.waitingParticipantIds ?? []),
+        ...(activity.rejectedParticipantIds ?? []),
+      ]);
+      let workingParticipants = [...participants];
       let importedCount = 0;
+      let mergedCount = 0;
+      let invalidCount = 0;
+      let failedCount = 0;
 
       for (const row of rows) {
         const normalized = normalizeParticipantRow(row as Record<string, unknown>);
-        if (!normalized.validation.valid) continue;
+        if (!normalized.validation.valid) {
+          invalidCount += 1;
+          continue;
+        }
 
-        const existing = findParticipantDuplicateMatch(normalized.participant, participants);
-        const importedParticipant = existing ?? await createParticipant({
-          nombre: normalized.participant.nombre ?? '',
-          apellidos: normalized.participant.apellidos ?? '',
-          email: normalized.participant.email,
-          dni: normalized.participant.dni,
-          telefono: normalized.participant.telefono,
-          fechaNacimiento: normalized.participant.fechaNacimiento,
-        });
+        try {
+          const existing = findParticipantDuplicateMatch(normalized.participant, workingParticipants);
+          const importedParticipant = existing
+            ? await updateParticipant(existing.id, {
+                nombre: normalized.participant.nombre || existing.nombre,
+                apellidos: normalized.participant.apellidos || existing.apellidos,
+                email: normalized.participant.email || existing.email,
+                telefono: normalized.participant.telefono || existing.telefono,
+                dni: normalized.participant.dni || existing.dni,
+                fechaNacimiento: normalized.participant.fechaNacimiento || existing.fechaNacimiento,
+                aceptaProteccionDatos: normalized.participant.aceptaProteccionDatos ?? existing.aceptaProteccionDatos,
+                aceptaUsoImagen: normalized.participant.aceptaUsoImagen ?? existing.aceptaUsoImagen,
+                extras: { ...(existing.extras ?? {}), ...(normalized.participant.extras ?? {}) },
+              })
+            : await createParticipant({
+                nombre: normalized.participant.nombre ?? '',
+                apellidos: normalized.participant.apellidos ?? '',
+                email: normalized.participant.email,
+                dni: normalized.participant.dni,
+                telefono: normalized.participant.telefono,
+                fechaNacimiento: normalized.participant.fechaNacimiento,
+                aceptaProteccionDatos: normalized.participant.aceptaProteccionDatos,
+                aceptaUsoImagen: normalized.participant.aceptaUsoImagen,
+                extras: normalized.participant.extras,
+              });
 
-        if (!importedIds.has(importedParticipant.id)) {
-          importedIds.add(importedParticipant.id);
-          importedCount += 1;
+          if (existing) {
+            mergedCount += 1;
+            workingParticipants = workingParticipants.map((participant) =>
+              participant.id === importedParticipant.id ? importedParticipant : participant,
+            );
+          } else {
+            workingParticipants = [importedParticipant, ...workingParticipants];
+          }
+
+          if (!importedIds.has(importedParticipant.id)) {
+            importedIds.add(importedParticipant.id);
+            importedCount += 1;
+          }
+        } catch {
+          failedCount += 1;
         }
       }
 
       if (importedIds.size > selectedIds.size) {
-        await updateActivity(activity.id, { selectedParticipantIds: [...importedIds] });
+        const allIds = [...importedIds];
+        await updateActivity(activity.id, {
+          participantIds: allIds,
+          selectedParticipantIds: [...selectedIds],
+          waitingParticipantIds: [...waitingIds],
+          rejectedParticipantIds: [...rejectedIds],
+        });
       }
 
       setActiveList('participants');
       setImportMessage(importedCount
-        ? `${importedCount} participante${importedCount === 1 ? '' : 's'} añadido${importedCount === 1 ? '' : 's'} a la actividad.`
+        ? `${importedCount} añadido${importedCount === 1 ? '' : 's'} · ${mergedCount} fusionado${mergedCount === 1 ? '' : 's'} · ${invalidCount} no válido${invalidCount === 1 ? '' : 's'} · ${failedCount} con error.`
         : 'No se encontraron participantes nuevos válidos en el archivo.');
     } catch (error) {
       setImportMessage(error instanceof Error ? error.message : 'No se pudo importar el archivo.');
@@ -88,10 +249,10 @@ export function ActivityInfoPage() {
   };
 
   const tabs = [
-    { id: 'participants' as const, label: 'Participantes', icon: UsersRound, count: selectedParticipants.length },
+    { id: 'participants' as const, label: 'Participantes', icon: UsersRound, count: activityParticipants.length },
     { id: 'selected' as const, label: 'Seleccionados', icon: CheckCircle2, count: selectedParticipants.length },
-    { id: 'waiting' as const, label: 'Lista de espera', icon: Clock3, count: 0 },
-    { id: 'rejected' as const, label: 'Lista negra / rechazados', icon: UserRoundX, count: 0 },
+    { id: 'waiting' as const, label: 'Lista de espera', icon: Clock3, count: waitingParticipants.length },
+    { id: 'rejected' as const, label: 'Lista negra / rechazados', icon: UserRoundX, count: rejectedParticipants.length },
     { id: 'attendance' as const, label: 'Asistencias', icon: ClipboardCheck, count: Object.values(activity.attendanceByParticipant ?? {}).filter((status) => status === 'attended').length },
   ];
 
@@ -188,9 +349,93 @@ export function ActivityInfoPage() {
           })}
         </div>
 
+        <div className="activity-selection-toolbar">
+          <span>Selección</span>
+          {activeList === 'selected' ? (
+            <>
+              <button
+                type="button"
+                className="management-button mail-selected-button"
+                onClick={() => {
+                  const emails = selectedParticipants.map((participant) => participant.email).filter(Boolean);
+                  if (emails.length) window.location.href = `mailto:?bcc=${encodeURIComponent(emails.join(','))}`;
+                }}
+                disabled={selectedParticipants.length === 0}
+              >
+                <Mail size={14} /> Enviar correo a seleccionados
+              </button>
+              <button
+                type="button"
+                className="management-button edit-button"
+                onClick={() => void deselectAllParticipants()}
+                disabled={isUpdatingSelection || selectedParticipants.length === 0}
+              >
+                <UserRoundCheck size={14} /> Deseleccionar a todos
+              </button>
+            </>
+          ) : activeList === 'waiting' || activeList === 'rejected' ? (
+            <>
+              <button
+                type="button"
+                className="management-button mail-selected-button"
+                onClick={() => {
+                  const list = activeList === 'waiting' ? waitingParticipants : rejectedParticipants;
+                  const emails = list.map((participant) => participant.email).filter(Boolean);
+                  if (emails.length) window.location.href = `mailto:?bcc=${encodeURIComponent(emails.join(','))}`;
+                }}
+                disabled={(activeList === 'waiting' ? waitingParticipants.length : rejectedParticipants.length) === 0}
+              >
+                <Mail size={14} /> Enviar correo a {activeList === 'waiting' ? 'lista de espera' : 'rechazados'}
+              </button>
+              <button
+                type="button"
+                className="management-button pending-button"
+                onClick={() => void restoreCurrentListToPending()}
+                disabled={isUpdatingSelection || (activeList === 'waiting' ? waitingParticipants.length : rejectedParticipants.length) === 0}
+              >
+                <UsersRound size={14} /> Volver todos a pendientes
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className={`activity-mode-button ${(activity.participantSelectionMode ?? 'manual') === 'manual' ? 'active' : ''}`}
+                onClick={() => void updateActivity(activity.id, { participantSelectionMode: 'manual' })}
+                disabled={isUpdatingSelection}
+              >
+                <ListChecks size={14} /> Selección manual
+              </button>
+              <button
+                type="button"
+                className={`activity-mode-button ${(activity.participantSelectionMode ?? 'manual') === 'automatic' ? 'active' : ''}`}
+                onClick={() => void applyAutomaticSelection()}
+                disabled={isUpdatingSelection}
+              >
+                <Sparkles size={14} /> Selección automática
+              </button>
+            </>
+          )}
+          <button type="button" className="management-button compare-button" onClick={() => undefined}>
+            <GitCompareArrows size={14} /> Comparar
+          </button>
+          <button type="button" className="management-button delete-button" onClick={() => void removeAllParticipants()} disabled={isUpdatingSelection || activityParticipantIds.size === 0}>
+            <Trash2 size={14} /> Eliminar todos
+          </button>
+        </div>
+
         <div className="activity-list-content">
-          {(activeList === 'participants' || activeList === 'selected' || activeList === 'attendance') && selectedParticipants.length > 0 ? (
-            selectedParticipants.map((participant) => (
+          {((activeList === 'participants' && activityParticipants.length > 0)
+            || (activeList === 'selected' && selectedParticipants.length > 0)
+            || (activeList === 'waiting' && waitingParticipants.length > 0)
+            || (activeList === 'rejected' && rejectedParticipants.length > 0)) ? (
+            (activeList === 'participants'
+              ? activityParticipants
+              : activeList === 'selected'
+                ? selectedParticipants
+                : activeList === 'waiting'
+                  ? waitingParticipants
+                  : rejectedParticipants).map((participant) => (
               <div key={participant.id} className="list-row activity-participant-row">
                 <div className="participant-avatar-mini">
                   {participant.nombre.charAt(0)}{participant.apellidos.charAt(0)}
@@ -199,15 +444,47 @@ export function ActivityInfoPage() {
                   <strong>{participant.nombre} {participant.apellidos}</strong>
                   <small>{participant.email || 'Sin email'}</small>
                 </div>
-                {activeList === 'attendance' && (
-                  <span className={`status-badge ${activity.attendanceByParticipant?.[participant.id] === 'attended' ? 'success' : activity.attendanceByParticipant?.[participant.id] === 'absent' ? 'fail' : 'warning'}`}>
-                    {activity.attendanceByParticipant?.[participant.id] === 'attended'
-                      ? 'Asistió'
-                      : activity.attendanceByParticipant?.[participant.id] === 'absent'
-                        ? 'No asistió'
-                        : 'Pendiente'}
-                  </span>
-                )}
+                <div className="activity-participant-actions">
+                  {activeList === 'participants' && (
+                    <span className={`activity-participant-state ${selectedIds.has(participant.id) ? 'selected' : waitingIds.has(participant.id) ? 'waiting' : rejectedIds.has(participant.id) ? 'rejected' : 'pending'}`}>
+                      {selectedIds.has(participant.id) ? 'Seleccionado' : waitingIds.has(participant.id) ? 'En espera' : rejectedIds.has(participant.id) ? 'Rechazado' : 'Pendiente'}
+                    </span>
+                  )}
+                  <button type="button" className="management-button info-button" onClick={() => setParticipantInfo(participant)}>
+                    <Info size={13} /> Ver info
+                  </button>
+                  {activeList === 'selected' ? (
+                    <button type="button" className="management-button edit-button" onClick={() => void persistParticipantList(participant.id, 'unselect')} disabled={isUpdatingSelection}>
+                      <UserRoundCheck size={13} /> Deseleccionar
+                    </button>
+                  ) : selectedIds.has(participant.id) ? (
+                    <button type="button" className="management-button edit-button" onClick={() => void persistParticipantList(participant.id, 'unselect')} disabled={isUpdatingSelection}>
+                      <UserRoundCheck size={13} /> Deseleccionar
+                    </button>
+                  ) : (
+                    <button type="button" className="management-button edit-button" onClick={() => void persistParticipantList(participant.id, 'selected')} disabled={isUpdatingSelection}>
+                      <UserRoundCheck size={13} /> Seleccionar
+                    </button>
+                  )}
+                  {activeList !== 'waiting' && !waitingIds.has(participant.id) && (
+                    <button type="button" className="management-button waiting-button" onClick={() => void persistParticipantList(participant.id, 'waiting')} disabled={isUpdatingSelection}>
+                      <Clock3 size={13} /> Espera
+                    </button>
+                  )}
+                  {activeList !== 'rejected' && !rejectedIds.has(participant.id) && (
+                    <button type="button" className="management-button rejected-button" onClick={() => void persistParticipantList(participant.id, 'rejected')} disabled={isUpdatingSelection}>
+                      <UserRoundX size={13} /> Rechazar
+                    </button>
+                  )}
+                  {(activeList === 'waiting' || activeList === 'rejected') && (
+                    <button type="button" className="management-button pending-button" onClick={() => void persistParticipantList(participant.id, 'unselect')} disabled={isUpdatingSelection}>
+                      <UsersRound size={13} /> Volver a pendientes
+                    </button>
+                  )}
+                  <button type="button" className="management-button delete-button" onClick={() => void persistParticipantList(participant.id, 'remove')} disabled={isUpdatingSelection}>
+                    <Trash2 size={13} /> Quitar
+                  </button>
+                </div>
               </div>
             ))
           ) : (
@@ -229,6 +506,23 @@ export function ActivityInfoPage() {
           )}
         </div>
       </section>
+
+      {participantInfo && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" onClick={() => setParticipantInfo(null)}>
+          <div className="modal-card participant-mini-info-modal" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <h3>{participantInfo.nombre} {participantInfo.apellidos}</h3>
+              <button type="button" className="icon-button" onClick={() => setParticipantInfo(null)}>×</button>
+            </div>
+            <div className="participant-info-grid">
+              <div className="info-cell"><span className="info-label">Email</span><strong>{participantInfo.email || 'No indicado'}</strong></div>
+              <div className="info-cell"><span className="info-label">Teléfono</span><strong>{participantInfo.telefono || 'No indicado'}</strong></div>
+              <div className="info-cell"><span className="info-label">Fecha de nacimiento</span><strong>{participantInfo.fechaNacimiento ? formatDate(participantInfo.fechaNacimiento) : 'No indicada'}</strong></div>
+              <div className="info-cell"><span className="info-label">DNI / NIE</span><strong>{participantInfo.dni || 'No indicado'}</strong></div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

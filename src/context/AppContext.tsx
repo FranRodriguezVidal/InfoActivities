@@ -173,6 +173,9 @@ function mapParticipantFromSupabase(participantData: any): Participant {
     dni: participantData.dni ?? undefined,
     telefono: participantData.telefono ?? undefined,
     fechaNacimiento: participantData.fecha_nacimiento ? String(participantData.fecha_nacimiento).slice(0, 10) : undefined,
+    aceptaProteccionDatos: typeof participantData.acepta_proteccion_datos === 'boolean' ? participantData.acepta_proteccion_datos : undefined,
+    aceptaUsoImagen: typeof participantData.acepta_uso_imagen === 'boolean' ? participantData.acepta_uso_imagen : undefined,
+    extras: participantData.extras && typeof participantData.extras === 'object' ? participantData.extras : undefined,
     createdAt: participantData.created_at ?? new Date().toISOString(),
     updatedAt: participantData.updated_at ?? participantData.created_at ?? new Date().toISOString(),
   };
@@ -181,6 +184,19 @@ function mapParticipantFromSupabase(participantData: any): Participant {
 function mapActivityFromSupabase(activityData: any): Activity {
   const selectedParticipantIds = Array.isArray(activityData.selected_participant_ids)
     ? activityData.selected_participant_ids.filter((id: unknown) => typeof id === 'string')
+    : [];
+  const participantIds = Array.isArray(activityData.participant_ids)
+    ? activityData.participant_ids.filter((id: unknown) => typeof id === 'string')
+    : [...new Set([
+        ...selectedParticipantIds,
+        ...(Array.isArray(activityData.waiting_participant_ids) ? activityData.waiting_participant_ids : []),
+        ...(Array.isArray(activityData.rejected_participant_ids) ? activityData.rejected_participant_ids : []),
+      ])].filter((id): id is string => typeof id === 'string');
+  const waitingParticipantIds = Array.isArray(activityData.waiting_participant_ids)
+    ? activityData.waiting_participant_ids.filter((id: unknown) => typeof id === 'string')
+    : [];
+  const rejectedParticipantIds = Array.isArray(activityData.rejected_participant_ids)
+    ? activityData.rejected_participant_ids.filter((id: unknown) => typeof id === 'string')
     : [];
 
   const attendanceByParticipant: Record<string, ActivityAttendanceStatus> = {};
@@ -202,7 +218,11 @@ function mapActivityFromSupabase(activityData: any): Activity {
     ubicacion: String(activityData.ubicacion ?? '').trim(),
     plazas: Number(activityData.plazas ?? 0),
     coverImage: activityData.cover_image ?? '',
+    participantIds,
     selectedParticipantIds,
+    waitingParticipantIds,
+    rejectedParticipantIds,
+    participantSelectionMode: activityData.participant_selection_mode === 'automatic' ? 'automatic' : 'manual',
     attendanceByParticipant,
     createdAt: activityData.created_at ?? new Date().toISOString(),
     updatedAt: activityData.updated_at ?? activityData.created_at ?? new Date().toISOString(),
@@ -1220,6 +1240,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         dni: payload.dni?.trim() || null,
         telefono: payload.telefono?.trim() || null,
         fecha_nacimiento: payload.fechaNacimiento || null,
+        acepta_proteccion_datos: payload.aceptaProteccionDatos ?? null,
+        acepta_uso_imagen: payload.aceptaUsoImagen ?? null,
+        extras: payload.extras ?? {},
       };
 
       const { data, error } = await supabase
@@ -1256,6 +1279,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ...(changes.dni !== undefined ? { dni: changes.dni?.trim() || null } : {}),
         ...(changes.telefono !== undefined ? { telefono: changes.telefono?.trim() || null } : {}),
         ...(changes.fechaNacimiento !== undefined ? { fecha_nacimiento: changes.fechaNacimiento || null } : {}),
+        ...(changes.aceptaProteccionDatos !== undefined ? { acepta_proteccion_datos: changes.aceptaProteccionDatos } : {}),
+        ...(changes.aceptaUsoImagen !== undefined ? { acepta_uso_imagen: changes.aceptaUsoImagen } : {}),
+        ...(changes.extras !== undefined ? { extras: changes.extras } : {}),
         updated_at: new Date().toISOString(),
       };
 
@@ -1338,6 +1364,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         plazas: Number(payload.plazas ?? 0),
         cover_image: payload.coverImage?.trim() || null,
         selected_participant_ids: Array.isArray(payload.selectedParticipantIds) ? payload.selectedParticipantIds : [],
+        participant_ids: Array.isArray(payload.participantIds)
+          ? payload.participantIds
+          : Array.isArray(payload.selectedParticipantIds) ? payload.selectedParticipantIds : [],
+        waiting_participant_ids: Array.isArray(payload.waitingParticipantIds) ? payload.waitingParticipantIds : [],
+        rejected_participant_ids: Array.isArray(payload.rejectedParticipantIds) ? payload.rejectedParticipantIds : [],
+        participant_selection_mode: payload.participantSelectionMode ?? 'manual',
         attendance_by_participant: payload.attendanceByParticipant && typeof payload.attendanceByParticipant === 'object'
           ? payload.attendanceByParticipant
           : {},
@@ -1387,6 +1419,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ...(changes.plazas !== undefined ? { plazas: Number(changes.plazas) } : {}),
         ...(changes.coverImage !== undefined ? { cover_image: changes.coverImage || null } : {}),
         ...(changes.selectedParticipantIds !== undefined ? { selected_participant_ids: changes.selectedParticipantIds } : {}),
+        ...(changes.participantIds !== undefined ? { participant_ids: changes.participantIds } : {}),
+        ...(changes.waitingParticipantIds !== undefined ? { waiting_participant_ids: changes.waitingParticipantIds } : {}),
+        ...(changes.rejectedParticipantIds !== undefined ? { rejected_participant_ids: changes.rejectedParticipantIds } : {}),
+        ...(changes.participantSelectionMode !== undefined ? { participant_selection_mode: changes.participantSelectionMode } : {}),
         ...(changes.attendanceByParticipant !== undefined ? { attendance_by_participant: changes.attendanceByParticipant } : {}),
         updated_at: new Date().toISOString(),
       };

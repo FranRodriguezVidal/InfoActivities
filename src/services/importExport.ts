@@ -4,11 +4,14 @@ import type { ImportPreviewRow, Participant, ParticipantValidationStatus } from 
 
 const fieldAliases = {
   nombre: ['nombre','first_name','first','firstName','name'],
+  nombreCompleto: ['nombre_y_apellidos','nombre_apellidos','nombre_completo','fullname','full_name','participante'],
   apellidos: ['apellidos','apellido','last_name','lastName','surname','family_name'],
-  email: ['email','correo','mail'],
+  email: ['email','correo','correo_electronico','mail','e_mail'],
   telefono: ['telefono','phone','mobile','movil','tel','tlf','telefono_movil','numero_telefono'],
-  fechaNacimiento: ['fecha_nacimiento','fechaNacimiento','birthdate','birth_date','nacimiento','cumpleanos','fecha'],
+  fechaNacimiento: ['fecha_nacimiento','fechaNacimiento','birthdate','birth_date','nacimiento','cumpleanos','fecha','fecha_de_nacimiento'],
   dni: ['dni','dni_nie','documento','documento_identidad','nif','nie','documento_identidad_nie'],
+  aceptaProteccionDatos: ['acepta_proteccion_de_datos','proteccion_de_datos','proteccion_datos','proteccion_de_los_datos','acepta_proteccion','tratamiento_de_datos','privacidad','rgpd','gdpr','lopd','consentimiento_datos','acepta_datos','acepta_privacidad'],
+  aceptaUsoImagen: ['acepta_uso_de_imagen','uso_de_imagen','uso_imagen','acepta_imagen','imagen_y_video','uso_de_fotografia','derechos_de_imagen','cesion_imagen','consentimiento_imagen','autorizacion_imagen'],
 };
 
 const normalizeText = (value: unknown): string => {
@@ -27,6 +30,24 @@ const getNormalizedValue = (row: Record<string, unknown>, aliases: string[]): st
     if (match) {
       return normalizeText(row[match]);
     }
+  }
+
+  const normalizedAliases = aliases.map(normalizeKey);
+  const semanticMatch = keys.find((key) => {
+    const normalizedKey = normalizeKey(key);
+    if (normalizedKey.includes('rgpd') || normalizedKey.includes('lopd') || normalizedKey.includes('gdpr')) {
+      return normalizedAliases.some((alias) => alias.includes('rgpd') || alias.includes('lopd') || alias.includes('gdpr'));
+    }
+    if (normalizedKey.includes('proteccion') && normalizedKey.includes('datos')) {
+      return normalizedAliases.some((alias) => alias.includes('proteccion') && alias.includes('datos'));
+    }
+    if ((normalizedKey.includes('imagen') || normalizedKey.includes('fotografia')) && (normalizedKey.includes('uso') || normalizedKey.includes('acepta') || normalizedKey.includes('cesion') || normalizedKey.includes('autorizacion'))) {
+      return normalizedAliases.some((alias) => alias.includes('imagen') || alias.includes('fotografia'));
+    }
+    return false;
+  });
+  if (semanticMatch) {
+    return normalizeText(row[semanticMatch]);
   }
   return '';
 };
@@ -84,6 +105,30 @@ const toDisplayName = (value: string): string => {
     .join(' ');
 };
 
+const splitFullName = (fullName: string): { nombre: string; apellidos: string } => {
+  const parts = toDisplayName(fullName).split(' ').filter(Boolean);
+  if (parts.length <= 1) return { nombre: parts[0] ?? '', apellidos: '' };
+
+  const normalizedParts = parts.map((part) => removeAccents(part.toLowerCase()));
+  const compoundFirstNames = new Set([
+    'jose luis', 'jose manuel', 'jose maria', 'maria jose', 'maria carmen',
+    'maria angeles', 'maria luisa', 'juan carlos', 'juan jose', 'ana maria',
+    'luis miguel', 'carlos alberto',
+  ]);
+  const firstTwo = normalizedParts.slice(0, 2).join(' ');
+  const firstThree = normalizedParts.slice(0, 3).join(' ');
+  const nameLength = firstThree === 'maria del carmen'
+    ? 3
+    : compoundFirstNames.has(firstTwo)
+      ? 2
+      : 1;
+
+  return {
+    nombre: parts.slice(0, nameLength).join(' '),
+    apellidos: parts.slice(nameLength).join(' '),
+  };
+};
+
 const isValidCalendarDate = (dateValue: string): boolean => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue)) return false;
   const [year, month, day] = dateValue.split('-').map(Number);
@@ -121,12 +166,31 @@ const normalizeDocumentId = (value: unknown): string => {
 const isValidParticipantDni = (value: string): boolean => !value || isValidDocumentId(value);
 
 export function normalizeParticipantRow(row: Record<string, unknown>): { participant: Partial<Participant>; validation: ParticipantValidationStatus } {
-  const nombre = toDisplayName(getNormalizedValue(row, fieldAliases.nombre));
-  const apellidos = toDisplayName(getNormalizedValue(row, fieldAliases.apellidos));
+  const fullName = getNormalizedValue(row, fieldAliases.nombreCompleto);
+  const explicitNombre = toDisplayName(getNormalizedValue(row, fieldAliases.nombre));
+  const explicitApellidos = toDisplayName(getNormalizedValue(row, fieldAliases.apellidos));
+  const splitName = splitFullName(fullName);
+  const nombre = explicitNombre || splitName.nombre;
+  const apellidos = explicitApellidos || splitName.apellidos;
   const email = normalizeText(getNormalizedValue(row, fieldAliases.email)).toLowerCase();
   const telefono = normalizePhone(getNormalizedValue(row, fieldAliases.telefono));
   const fechaNacimiento = normalizeDateToIso(getNormalizedValue(row, fieldAliases.fechaNacimiento));
   const dni = normalizeDni(getNormalizedValue(row, fieldAliases.dni));
+  const parseConsent = (value: string): boolean | undefined => {
+    if (!value) return undefined;
+    const normalized = removeAccents(value.trim().toLowerCase());
+    if (['si', 'sí', 'yes', 'true', '1', 'acepta', 'acepto'].includes(normalized)) return true;
+    if (['no', 'false', '0', 'rechaza', 'no acepta'].includes(normalized)) return false;
+    return undefined;
+  };
+  const aceptaProteccionDatos = parseConsent(getNormalizedValue(row, fieldAliases.aceptaProteccionDatos));
+  const aceptaUsoImagen = parseConsent(getNormalizedValue(row, fieldAliases.aceptaUsoImagen));
+  const knownKeys = new Set(Object.values(fieldAliases).flat().map(normalizeKey));
+  const extras = Object.fromEntries(
+    Object.entries(row)
+      .filter(([key, value]) => !knownKeys.has(normalizeKey(key)) && normalizeText(value))
+      .map(([key, value]) => [key.trim(), typeof value === 'number' ? value : normalizeText(value)]),
+  );
 
   const validation: ParticipantValidationStatus = {
     nombre: !!nombre,
@@ -157,6 +221,9 @@ export function normalizeParticipantRow(row: Record<string, unknown>): { partici
       telefono: telefono || undefined,
       dni: dni || undefined,
       fechaNacimiento: fechaNacimiento || undefined,
+      aceptaProteccionDatos,
+      aceptaUsoImagen,
+      extras: Object.keys(extras).length ? extras : undefined,
     },
     validation,
   };
@@ -218,6 +285,7 @@ export function detectDuplicateEmails(rows: ImportPreviewRow[], emailKey = 'emai
 export function findParticipantDuplicateMatch(participant: Partial<Participant>, existingParticipants: Participant[]): Participant | null {
   const normalizedEmail = (participant.email ?? '').trim().toLowerCase();
   const normalizedDni = (participant.dni ?? '').trim().toUpperCase();
+  const normalizedPhone = normalizePhone(participant.telefono);
   const normalizedNombre = removeAccents((participant.nombre ?? '').trim().toLowerCase());
   const normalizedApellidos = removeAccents((participant.apellidos ?? '').trim().toLowerCase());
   const normalizedBirthDate = (participant.fechaNacimiento ?? '').trim();
@@ -234,6 +302,10 @@ export function findParticipantDuplicateMatch(participant: Partial<Participant>,
 
     if (normalizedDni && existing.dni && normalizedDni === existing.dni.trim().toUpperCase()) {
       score += 40;
+    }
+
+    if (normalizedPhone && existing.telefono && normalizedPhone === normalizePhone(existing.telefono)) {
+      score += 55;
     }
 
     const existingNombre = removeAccents((existing.nombre ?? '').trim().toLowerCase());
